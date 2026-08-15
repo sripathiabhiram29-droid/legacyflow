@@ -4,6 +4,12 @@
 {% block content %}
   <div class="panel-heading">{{ tenant.accounts_label }}</div>
   <div class="panel-body">
+    {% if human_action_completed %}
+      <div class="system-state" role="status" data-state="HUMAN-ACTION-COMPLETED">
+        <strong>Mock action completed by human operator.</strong>
+        No real account state was changed.
+      </div>
+    {% endif %}
     <div class="record-banner">
       {{ tenant.person_label }}: <strong>{{ member.name }}</strong>
       &nbsp;|&nbsp; {{ tenant.identifier_label }}: <strong>{{ member.member_id }}</strong>
@@ -60,4 +66,3 @@
     </script>
   {% endif %}
 {% endblock %}
-

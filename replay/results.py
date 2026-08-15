@@ -7,6 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from escalation.models import HandoffOutcome
 from policy.models import PolicyDecision
 from policy.redaction import redact_sensitive
 from replay.models import ReplayParameterValue
@@ -112,6 +113,7 @@ class ReplaySummaryEvidence(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     event: Literal["result"] = "result"
+    run_id: str
     status: ReplayStatus
     capability_id: str
     capability_version: str
@@ -122,6 +124,7 @@ class ReplaySummaryEvidence(BaseModel):
     escalation: EscalationCondition | None = None
     recoveries: tuple[RecoveryEvent, ...] = ()
     policy_decision: PolicyDecision | None = None
+    handoffs: tuple[HandoffOutcome, ...] = ()
     screenshot_path: str | None = None
     failure: ReplayFailure | None = None
 
@@ -132,6 +135,7 @@ class ReplayResult(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     status: ReplayStatus
+    run_id: str
     capability_id: str
     capability_version: str
     parameters: dict[str, ReplayParameterValue] = Field(default_factory=dict)
@@ -142,6 +146,7 @@ class ReplayResult(BaseModel):
     escalation: EscalationCondition | None = None
     recoveries: tuple[RecoveryEvent, ...] = ()
     policy_decision: PolicyDecision | None = None
+    handoffs: tuple[HandoffOutcome, ...] = ()
     evidence_path: str
     screenshot_path: str | None = None
     failure: ReplayFailure | None = None
@@ -149,6 +154,7 @@ class ReplayResult(BaseModel):
     def evidence_summary(self) -> ReplaySummaryEvidence:
         return ReplaySummaryEvidence(
             status=self.status,
+            run_id=self.run_id,
             capability_id=self.capability_id,
             capability_version=self.capability_version,
             outputs=self.outputs,
@@ -157,6 +163,7 @@ class ReplayResult(BaseModel):
             escalation=self.escalation,
             recoveries=self.recoveries,
             policy_decision=self.policy_decision,
+            handoffs=self.handoffs,
             screenshot_path=self.screenshot_path,
             failure=self.failure,
         )
@@ -167,13 +174,17 @@ class ReplayEvidenceWriter:
 
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path).expanduser().resolve()
+        self.run_id: str | None = None
 
-    def reset(self) -> None:
+    def reset(self, run_id: str | None = None) -> None:
+        self.run_id = run_id
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_text("", encoding="utf-8")
 
     def append(self, record: BaseModel) -> None:
         with self.path.open("a", encoding="utf-8") as evidence:
             safe_record = redact_sensitive(record.model_dump(mode="json"))
+            if self.run_id is not None:
+                safe_record["run_id"] = self.run_id
             evidence.write(json.dumps(safe_record, separators=(",", ":")))
             evidence.write("\n")

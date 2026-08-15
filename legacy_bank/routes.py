@@ -172,6 +172,7 @@ def accounts(
     tenant_slug: str,
     member_id: str,
     scenario: str = Query(Scenario.NORMAL.value),
+    human_action: str | None = Query(default=None),
 ) -> HTMLResponse:
     tenant = _tenant_or_404(tenant_slug)
     active_scenario = _scenario_or_400(scenario)
@@ -234,6 +235,10 @@ def accounts(
             section="accounts",
             member=member,
             show_unexpected_dialog=(active_scenario == Scenario.UNEXPECTED_DIALOG),
+            human_action_completed=(
+                active_scenario == Scenario.RISKY_CONFIRMATION
+                and human_action == "completed"
+            ),
         ),
     )
 

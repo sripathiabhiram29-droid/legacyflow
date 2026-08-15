@@ -61,6 +61,16 @@ class Surface(ABC):
     async def page_title(self) -> str:
         """Return the current surface title."""
 
+    def session_identity(self) -> str:
+        """Return an opaque identity for this live surface instance.
+
+        Concrete adapters may include context/page identity. The default keeps
+        test and alternate surfaces compatible while still proving that a
+        handoff retained the same Surface object.
+        """
+
+        return f"{type(self).__module__}.{type(self).__qualname__}:{id(self):x}"
+
     async def __aenter__(self) -> "Surface":
         await self.start()
         return self

@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 from time import monotonic
 from typing import Any
+from uuid import uuid4
 
 from playwright.async_api import (
     Browser,
@@ -206,6 +207,7 @@ class PlaywrightWebSurface(Surface):
         self._browser: Browser | None = None
         self._context: BrowserContext | None = None
         self._page: Page | None = None
+        self._session_token: str | None = None
 
     @property
     def is_started(self) -> bool:
@@ -228,6 +230,7 @@ class PlaywrightWebSurface(Surface):
                 java_script_enabled=True,
             )
             self._page = await self._context.new_page()
+            self._session_token = f"browser-session-{uuid4()}"
             self._page.set_default_timeout(self.config.action_timeout_ms)
             self._page.set_default_navigation_timeout(
                 self.config.navigation_timeout_ms
@@ -258,6 +261,7 @@ class PlaywrightWebSurface(Surface):
         self._context = None
         self._browser = None
         self._playwright = None
+        self._session_token = None
 
         for close_operation in (
             context.close if context else None,
@@ -465,6 +469,16 @@ class PlaywrightWebSurface(Surface):
                 current_url=page.url,
                 underlying_message=str(exc),
             ) from exc
+
+    def session_identity(self) -> str:
+        """Identify the exact Chromium context and page without exposing state."""
+
+        if self._session_token is None or self._context is None or self._page is None:
+            return "playwright-session:inactive"
+        return (
+            f"{self._session_token}:context-{id(self._context):x}"
+            f":page-{id(self._page):x}"
+        )
 
     def _playwright_locator(self, page: Page, target: TargetLocator) -> Locator:
         if target.strategy == LocatorStrategy.ROLE:

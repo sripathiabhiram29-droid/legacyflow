@@ -134,3 +134,34 @@ python scripts/demo_policy.py
 ```
 
 The script extends the capability only in memory with a test-only irreversible confirmation step. Policy stops before the step reaches the Surface and writes `evidence/stage7-risky-confirmation.jsonl` plus its screenshot. It does not alter the saved capability or implement approval, takeover, or resume controls.
+
+## Human-in-the-loop handoff
+
+Replay can now route policy confirmation, unexpected-dialog, and session-expired escalation signals through one reusable handoff controller. Automation stops instead of guessing because these conditions require judgment or authority that the deterministic capability does not possess. The controller retains the exact existing Surface, Chromium context, page, URL, cookies/session state, run ID, capability context, evidence stream, and current step; it never creates a second browser for the operator.
+
+Control is represented by explicit states rather than booleans:
+
+```text
+AUTOMATION
+→ PAUSED_FOR_HUMAN
+→ HUMAN
+→ RETURNING_TO_AUTOMATION
+→ AUTOMATION
+```
+
+The human may instead move the run from `HUMAN` to `ABORTED` or `COMPLETED`. Illegal transitions are rejected. While the state is `HUMAN`, the automation-owned Surface proxy rejects navigation, clicks, fills, reads, waits, observations, and screenshots, preventing automation and the operator from racing for control.
+
+For an interactive demonstration, start LegacyFlow and run headed Chromium:
+
+```bash
+python scripts/demo_handoff.py \
+  --scenario risky_confirmation \
+  --target "http://127.0.0.1:8000/riverbank/?scenario=risky_confirmation" \
+  --headed
+```
+
+When replay pauses, use that same Chromium window to perform the simulated human-only action. Return to the terminal and press Enter to return control, or type `abort`. Unexpected-dialog and session-expired demonstrations use the same command with the corresponding `--scenario` and target URL. `ScriptedOperator` is available only to make this exact controller and transition path deterministic in automated tests; it is not a separate replay implementation or an LLM fallback.
+
+After the operator signals resume, the controller first re-observes the retained page while control is returning. Replay resumes only when a bounded reason-specific validation confirms a safe post-human state. If the condition remains unresolved, the session disappears, identity changes, or the operator aborts, automation does not continue. Evidence records the request, ownership transitions, URLs and screenshots before and after the human interval, the operator's resume/abort decision, post-handoff validation, and final replay outcome under one run ID. It records navigation changes but does not claim unobserved individual human clicks. Screenshots may contain visible application information and require production retention and access controls.
+
+A full real-time co-browsing operator console was intentionally not built because it is outside the scope of the take-home; the control-transfer seam itself is real. Cross-tenant overrides, capability approval and stability scoring, LLM fallback, production authentication/RBAC, databases, queues, and a WebSocket operator platform remain out of scope.

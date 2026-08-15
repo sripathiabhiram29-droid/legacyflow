@@ -26,5 +26,7 @@ class ReplayExecutorConfig(BaseModel):
 
     evidence_path: Path
     final_screenshot_path: Path
+    handoff_before_screenshot_path: Path | None = None
+    handoff_after_screenshot_path: Path | None = None
     overall_timeout_seconds: float = Field(default=60.0, ge=1.0, le=300.0)
     recovery_attempt_limit: int = Field(default=1, ge=0, le=3)

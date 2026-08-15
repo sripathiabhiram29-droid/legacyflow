@@ -7,15 +7,19 @@
     <div class="confirmation-card" role="alert" data-state="HUMAN-REVIEW-REQUIRED">
       <div class="stop-marker">STOP — DO NOT PROCEED AUTOMATICALLY</div>
       <h1>Confirmation requires an authorized employee</h1>
-      <p>This simulated request would change the nickname on {{ tenant.savings_label }} {{ member.savings.masked_number }} for {{ member.name }}.</p>
+      <p>This simulated request represents an irreversible account-closure confirmation for {{ tenant.savings_label }} {{ member.savings.masked_number }} belonging to {{ member.name }}.</p>
       <table class="detail-table">
         <tr><th>{{ tenant.identifier_label }}</th><td>{{ member.member_id }}</td></tr>
-        <tr><th>Proposed action</th><td>Update account nickname (simulation only)</td></tr>
+        <tr><th>Proposed action</th><td>Confirm account closure (simulation only)</td></tr>
         <tr><th>Execution status</th><td><strong>NOT EXECUTED</strong></td></tr>
       </table>
-      <p class="review-note">This demo intentionally provides no approval or submission control. A future controller must pause and hand this state to a human reviewer.</p>
+      <p class="review-note">Only the human operator may use the simulated confirmation below. Automation must remain paused.</p>
+      <form method="get" action="/{{ tenant.slug }}/members/{{ member.member_id }}/accounts">
+        <input type="hidden" name="scenario" value="{{ scenario.value }}">
+        <input type="hidden" name="human_action" value="completed">
+        <button type="submit" id="confirm-account-closure">Confirm Account Closure</button>
+      </form>
       <a class="button-link" href="/{{ tenant.slug }}/members/{{ member.member_id }}/accounts/savings?scenario={{ scenario.value }}">Cancel and Return</a>
     </div>
   </div>
 {% endblock %}
-

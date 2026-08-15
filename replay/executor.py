@@ -2,6 +2,7 @@
 
 import asyncio
 from time import monotonic
+from uuid import uuid4
 
 from capability.models import (
     ClickStep,
@@ -12,6 +13,15 @@ from capability.models import (
     RiskClass,
 )
 from capability.schema import CapabilityArtifact
+from escalation.controller import HandoffController
+from escalation.errors import AutomationControlError
+from escalation.models import (
+    HandoffOutcome,
+    HandoffOutcomeCode,
+    HandoffValidation,
+    InterventionRequest,
+    InterventionRisk,
+)
 from policy.engine import PolicyEngine
 from policy.models import (
     PolicyActionRequest,
@@ -81,8 +91,21 @@ class ReplayExecutor:
         detector: RuntimeStateDetector | None = None,
         recovery_policy: DeterministicRecoveryPolicy | None = None,
         policy_engine: PolicyEngine | None = None,
+        handoff_controller: HandoffController | None = None,
     ) -> None:
-        self.surface = surface
+        if (
+            handoff_controller is not None
+            and handoff_controller.live_surface is not surface
+        ):
+            raise ValueError(
+                "handoff controller must retain the ReplayExecutor surface"
+            )
+        self.handoff_controller = handoff_controller
+        self.surface = (
+            handoff_controller.automation_surface
+            if handoff_controller is not None
+            else surface
+        )
         self.config = config
         self.evidence = ReplayEvidenceWriter(config.evidence_path)
         self.detector = detector or RuntimeStateDetector()
@@ -90,11 +113,15 @@ class ReplayExecutor:
             max_attempts=config.recovery_attempt_limit
         )
         self.policy_engine = policy_engine or PolicyEngine()
+        if self.handoff_controller is not None:
+            self.handoff_controller.bind_evidence(self.evidence)
+        self._run_id = f"run-{uuid4()}"
         self._active_step_id: str | None = None
         self._active_action: str | None = None
         self._active_target: LocatorBundle | None = None
         self._completed_steps = 0
         self._recoveries = []
+        self._handoffs: list[HandoffOutcome] = []
 
     async def run(
         self,
@@ -103,12 +130,14 @@ class ReplayExecutor:
     ) -> ReplayResult:
         """Validate first, then execute with finite timeout and guaranteed cleanup."""
 
-        self.evidence.reset()
+        self._run_id = f"run-{uuid4()}"
+        self.evidence.reset(self._run_id)
         self._active_step_id = None
         self._active_action = None
         self._active_target = None
         self._completed_steps = 0
         self._recoveries = []
+        self._handoffs = []
         try:
             validate_invocation(capability, invocation)
         except ReplayValidationError as error:
@@ -241,6 +270,37 @@ class ReplayExecutor:
             )
             self.evidence.append(policy_decision)
             if policy_decision.decision != PolicyDecisionType.ALLOW:
+                if (
+                    policy_decision.decision
+                    == PolicyDecisionType.REQUIRE_CONFIRMATION
+                    and self.handoff_controller is not None
+                ):
+                    outcome = await self._request_handoff(
+                        capability,
+                        reason=EscalationReason.POLICY_CONFIRMATION_REQUIRED,
+                        reason_message=policy_decision.reason,
+                        current_url=current_url,
+                        current_step_id=step.id,
+                        risk=InterventionRisk(policy_decision.risk.value),
+                        runtime_state=f"policy_rule:{policy_decision.rule_id}",
+                    )
+                    if outcome.code == HandoffOutcomeCode.RESUMED_AFTER_HUMAN:
+                        # The human performed the approved mock action. The
+                        # dangerous capability step is deliberately skipped.
+                        continue
+                    return self._handoff_interruption_result(
+                        capability,
+                        invocation,
+                        outcome=outcome,
+                        escalation=EscalationCondition(
+                            reason=EscalationReason.POLICY_CONFIRMATION_REQUIRED,
+                            message=policy_decision.reason,
+                            step_id=step.id,
+                            observed=f"policy_rule:{policy_decision.rule_id}",
+                            current_url=current_url,
+                        ),
+                        policy_decision=policy_decision,
+                    )
                 return self._policy_interruption_result(
                     capability,
                     invocation,
@@ -347,12 +407,14 @@ class ReplayExecutor:
                         current_url=signal.current_url,
                     )
                 )
-                return self._runtime_result(
+                runtime_result = await self._runtime_result(
                     capability,
                     invocation,
                     signal=signal,
                     step_id=step.id,
                 )
+                if runtime_result is not None:
+                    return runtime_result
 
         self._active_step_id = None
         self._active_action = "extract"
@@ -591,14 +653,14 @@ class ReplayExecutor:
             return capability.output_extractions[0].target
         return None
 
-    def _runtime_result(
+    async def _runtime_result(
         self,
         capability: CapabilityArtifact,
         invocation: ReplayInvocation,
         *,
         signal: RuntimeSignal,
         step_id: str,
-    ) -> ReplayResult:
+    ) -> ReplayResult | None:
         if signal.classification == RuntimeClassification.BUSINESS_OUTCOME:
             return self._result(
                 capability,
@@ -616,18 +678,189 @@ class ReplayExecutor:
             if signal.code == RuntimeStateCode.UNEXPECTED_DIALOG
             else EscalationReason.SESSION_EXPIRED
         )
+        escalation = EscalationCondition(
+            reason=reason,
+            message=signal.message,
+            step_id=step_id,
+            observed=signal.observed,
+            current_url=signal.current_url,
+        )
+        if self.handoff_controller is not None:
+            outcome = await self._request_handoff(
+                capability,
+                reason=reason,
+                reason_message=signal.message,
+                current_url=signal.current_url,
+                current_step_id=step_id,
+                risk=InterventionRisk.READ_ONLY,
+                runtime_state=signal.code.value,
+            )
+            if outcome.code == HandoffOutcomeCode.RESUMED_AFTER_HUMAN:
+                return None
+            return self._handoff_interruption_result(
+                capability,
+                invocation,
+                outcome=outcome,
+                escalation=escalation,
+            )
         return self._result(
             capability,
             invocation,
             status=ReplayStatus.ESCALATION_REQUIRED,
             steps_executed=self._completed_steps,
-            escalation=EscalationCondition(
-                reason=reason,
-                message=signal.message,
-                step_id=step_id,
-                observed=signal.observed,
-                current_url=signal.current_url,
+            escalation=escalation,
+        )
+
+    async def _request_handoff(
+        self,
+        capability: CapabilityArtifact,
+        *,
+        reason: EscalationReason,
+        reason_message: str,
+        current_url: str,
+        current_step_id: str | None,
+        risk: InterventionRisk,
+        runtime_state: str | None,
+    ) -> HandoffOutcome:
+        assert self.handoff_controller is not None
+        before_path, after_path = self._handoff_screenshot_paths()
+        request = InterventionRequest(
+            intervention_id=f"intervention-{uuid4()}",
+            run_id=self._run_id,
+            capability_id=capability.id,
+            capability_version=capability.version,
+            current_step_id=current_step_id,
+            current_url=current_url,
+            reason_code=reason.value,
+            reason=reason_message,
+            risk=risk,
+            screenshot_path=str(before_path),
+            runtime_state=runtime_state,
+        )
+        outcome = await self.handoff_controller.handoff(
+            request,
+            before_screenshot_path=before_path,
+            after_screenshot_path=after_path,
+            validate=lambda observation: self._validate_post_handoff(
+                reason,
+                observation,
             ),
+        )
+        self._handoffs.append(outcome)
+        return outcome
+
+    def _handoff_screenshot_paths(self):
+        final_path = self.config.final_screenshot_path
+        before = self.config.handoff_before_screenshot_path or final_path.with_name(
+            f"{final_path.stem}-before-handoff{final_path.suffix}"
+        )
+        after = self.config.handoff_after_screenshot_path or final_path.with_name(
+            f"{final_path.stem}-after-handoff{final_path.suffix}"
+        )
+        return before, after
+
+    def _validate_post_handoff(
+        self,
+        reason: EscalationReason,
+        observation,
+    ) -> HandoffValidation:
+        signal = self.detector.detect(observation)
+        runtime_state = signal.code.value if signal is not None else None
+        if reason == EscalationReason.POLICY_CONFIRMATION_REQUIRED:
+            completed = any(
+                state.code == "HUMAN-ACTION-COMPLETED"
+                for state in observation.application_states
+            ) or "human_action=completed" in observation.url
+            return HandoffValidation(
+                resolved=completed,
+                message=(
+                    "Human action was observed; automation may resume with policy active."
+                    if completed
+                    else "The expected post-human completion state was not observed."
+                ),
+                runtime_state=(
+                    "HUMAN-ACTION-COMPLETED" if completed else runtime_state
+                ),
+            )
+        if reason == EscalationReason.UNEXPECTED_DIALOG:
+            resolved = signal is None or signal.code != RuntimeStateCode.UNEXPECTED_DIALOG
+            return HandoffValidation(
+                resolved=resolved,
+                message=(
+                    "The dialog is no longer present; automation may resume."
+                    if resolved
+                    else "The unexpected dialog remains visible."
+                ),
+                runtime_state=runtime_state,
+            )
+
+        session_safe = (
+            signal is None
+            and "/accounts" in observation.url
+            and "/savings" not in observation.url
+        )
+        return HandoffValidation(
+            resolved=session_safe,
+            message=(
+                "The live session is back at the expected accounts state."
+                if session_safe
+                else (
+                    "The session-expired state was re-observed, or the human returned "
+                    "to a point where this run cannot safely continue."
+                )
+            ),
+            runtime_state=runtime_state,
+        )
+
+    def _handoff_interruption_result(
+        self,
+        capability: CapabilityArtifact,
+        invocation: ReplayInvocation,
+        *,
+        outcome: HandoffOutcome,
+        escalation: EscalationCondition,
+        policy_decision: PolicyDecision | None = None,
+    ) -> ReplayResult:
+        if outcome.code == HandoffOutcomeCode.HUMAN_ABORTED:
+            return self._result(
+                capability,
+                invocation,
+                status=ReplayStatus.FAILURE,
+                steps_executed=self._completed_steps,
+                screenshot_path=outcome.screenshot_after,
+                policy_decision=policy_decision,
+                failure=ReplayFailure(
+                    failure_type="HumanAbortedError",
+                    message=outcome.message,
+                    step_id=escalation.step_id,
+                    action=self._active_action,
+                    current_url=outcome.url_after or outcome.url_before,
+                ),
+            )
+        if outcome.code == HandoffOutcomeCode.HANDOFF_FAILURE:
+            return self._result(
+                capability,
+                invocation,
+                status=ReplayStatus.FAILURE,
+                steps_executed=self._completed_steps,
+                screenshot_path=outcome.screenshot_after,
+                policy_decision=policy_decision,
+                failure=ReplayFailure(
+                    failure_type="HandoffFailureError",
+                    message=outcome.message,
+                    step_id=escalation.step_id,
+                    action=self._active_action,
+                    current_url=outcome.url_after or outcome.url_before,
+                ),
+            )
+        return self._result(
+            capability,
+            invocation,
+            status=ReplayStatus.ESCALATION_REQUIRED,
+            steps_executed=self._completed_steps,
+            screenshot_path=outcome.screenshot_after,
+            policy_decision=policy_decision,
+            escalation=escalation.model_copy(update={"message": outcome.message}),
         )
 
     def _policy_interruption_result(
@@ -676,7 +909,7 @@ class ReplayExecutor:
             screenshot = await self.surface.screenshot(
                 self.config.final_screenshot_path
             )
-        except SurfaceError:
+        except (SurfaceError, AutomationControlError):
             return result
 
         failure = result.failure
@@ -699,7 +932,7 @@ class ReplayExecutor:
     async def _safe_current_url(self) -> str | None:
         try:
             return await self.surface.current_url()
-        except SurfaceError:
+        except (SurfaceError, AutomationControlError):
             return None
 
     def _result(
@@ -718,6 +951,7 @@ class ReplayExecutor:
     ) -> ReplayResult:
         return ReplayResult(
             status=status,
+            run_id=self._run_id,
             capability_id=capability.id,
             capability_version=capability.version,
             parameters=invocation.parameters,
@@ -727,6 +961,7 @@ class ReplayExecutor:
             escalation=escalation,
             recoveries=tuple(self._recoveries),
             policy_decision=policy_decision,
+            handoffs=tuple(self._handoffs),
             evidence_path=str(self.evidence.path),
             screenshot_path=screenshot_path,
             failure=failure,
