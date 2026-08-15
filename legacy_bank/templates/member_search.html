@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}{{ tenant.search_label }}{% endblock %}
+{% block breadcrumb %}{{ tenant.services_label }} &gt; {{ tenant.search_label }}{% endblock %}
+{% block content %}
+  <div class="panel-heading">{{ tenant.search_label }}</div>
+  <div class="panel-body">
+    <div class="instruction-box">Enter the exact {{ tenant.identifier_label }} below. Search data is limited to the training records.</div>
+    {% if search_error %}
+      <div class="business-message error-message" role="alert">
+        <strong>{{ tenant.person_label }} not found</strong><br>
+        {{ search_error }}
+      </div>
+    {% endif %}
+    <form method="get" action="/{{ tenant.slug }}/search" class="legacy-form">
+      <input type="hidden" name="scenario" value="{{ scenario.value }}">
+      <table class="form-table" role="presentation">
+        <tr>
+          <td class="field-label"><label for="member-id">{{ tenant.identifier_label }}:</label></td>
+          <td><input id="member-id" name="member_id" value="{{ search_value }}" inputmode="numeric" autocomplete="off" required></td>
+        </tr>
+        <tr>
+          <td></td>
+          <td><button type="submit">{{ tenant.search_button_label }}</button></td>
+        </tr>
+      </table>
+    </form>
+  </div>
+{% endblock %}
+

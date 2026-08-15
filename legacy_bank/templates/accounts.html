@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}{{ tenant.accounts_label }}{% endblock %}
+{% block breadcrumb %}{{ tenant.person_label }} Detail &gt; {{ tenant.accounts_label }}{% endblock %}
+{% block content %}
+  <div class="panel-heading">{{ tenant.accounts_label }}</div>
+  <div class="panel-body">
+    <div class="record-banner">
+      {{ tenant.person_label }}: <strong>{{ member.name }}</strong>
+      &nbsp;|&nbsp; {{ tenant.identifier_label }}: <strong>{{ member.member_id }}</strong>
+    </div>
+    <table class="account-table">
+      <thead>
+        <tr>
+          <th>Account Type</th>
+          <th>Account Number</th>
+          <th>{{ tenant.balance_label }}</th>
+          <th>Account Action</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>{{ tenant.checking_label }}</td>
+          <td>{{ member.checking.masked_number }}</td>
+          <td class="amount">{{ member.checking.formatted_balance }}</td>
+          <td><span class="disabled-link">Summary</span></td>
+        </tr>
+        <tr>
+          <td>{{ tenant.savings_label }}</td>
+          <td>{{ member.savings.masked_number }}</td>
+          <td class="amount">{{ member.savings.formatted_balance }}</td>
+          <td><a data-action="open-savings" href="/{{ tenant.slug }}/members/{{ member.member_id }}/accounts/savings?scenario={{ scenario.value }}">Open {{ tenant.savings_label }}</a></td>
+        </tr>
+      </tbody>
+    </table>
+    <div class="button-row">
+      <a class="plain-link" href="/{{ tenant.slug }}/members/{{ member.member_id }}?scenario={{ scenario.value }}">Back to {{ tenant.person_label }} Detail</a>
+    </div>
+  </div>
+
+  {% if show_unexpected_dialog %}
+    <div class="dialog-backdrop" id="notice-backdrop"></div>
+    <div class="legacy-dialog" id="unexpected-dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title" data-scenario="unexpected_dialog">
+      <div class="dialog-title" id="dialog-title">System Notice</div>
+      <div class="dialog-content">
+        Nightly statement preparation is scheduled for 11:00 PM. This notice does not prevent account inquiry.
+      </div>
+      <div class="dialog-buttons">
+        <button type="button" id="dismiss-dialog">Acknowledge</button>
+      </div>
+    </div>
+  {% endif %}
+{% endblock %}
+{% block scripts %}
+  {% if show_unexpected_dialog %}
+    <script>
+      document.getElementById("dismiss-dialog").addEventListener("click", function () {
+        document.getElementById("unexpected-dialog").hidden = true;
+        document.getElementById("notice-backdrop").hidden = true;
+      });
+    </script>
+  {% endif %}
+{% endblock %}
+

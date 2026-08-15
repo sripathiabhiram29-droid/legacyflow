@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Home{% endblock %}
+{% block breadcrumb %}Home{% endblock %}
+{% block content %}
+  <div class="panel-heading">{{ tenant.services_label }}</div>
+  <div class="panel-body">
+    <p class="welcome-line">Welcome to the {{ tenant.institution_name }} employee banking system.</p>
+    <table class="menu-table">
+      <tr>
+        <th>Application</th>
+        <th>Description</th>
+        <th>Action</th>
+      </tr>
+      <tr>
+        <td>{{ tenant.search_label }}</td>
+        <td>Locate a {{ tenant.person_label | lower }} record and view deposit account information.</td>
+        <td><a class="action-link" href="/{{ tenant.slug }}/search?scenario={{ scenario.value }}">Open {{ tenant.services_label }}</a></td>
+      </tr>
+    </table>
+
+    <div class="scenario-control">
+      <div class="subheading">Demo Scenario</div>
+      <p class="small-note">Development and testing control. The selected condition remains active throughout this workflow.</p>
+      <form method="get" action="/{{ tenant.slug }}/">
+        <label for="scenario">Runtime condition:</label>
+        <select id="scenario" name="scenario">
+          {% for option in scenario_options %}
+            <option value="{{ option.value.value }}" {% if option.value == scenario %}selected{% endif %}>{{ option.label }}</option>
+          {% endfor %}
+        </select>
+        <button type="submit">Apply Scenario</button>
+      </form>
+      <p class="current-scenario"><strong>Current demo scenario:</strong> {{ scenario_details.label }} — {{ scenario_details.description }}.</p>
+    </div>
+  </div>
+{% endblock %}
+

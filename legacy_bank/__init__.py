@@ -1,0 +1,2 @@
+"""Shared LegacyCore tenant application."""
+

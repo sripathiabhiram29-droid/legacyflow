@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}LegacyCore{% endblock %} - {{ tenant.institution_name }}</title>
+  <link rel="stylesheet" href="/static/legacy.css">
+</head>
+<body class="{{ tenant.theme_class }}">
+  <div class="page-shell">
+    <table class="masthead" role="presentation">
+      <tr>
+        <td class="institution-cell">
+          <span class="institution-name">{{ tenant.institution_name }}</span>
+          <span class="platform-name">LegacyCore Banking Platform</span>
+        </td>
+        <td class="operator-cell">Operator: DEMO-USER<br>Branch: 001</td>
+      </tr>
+    </table>
+
+    <div class="utility-bar">
+      <a href="/{{ tenant.slug }}/?scenario={{ scenario.value }}">Home</a>
+      <span>|</span>
+      <a href="/{{ tenant.slug }}/search?scenario={{ scenario.value }}">{{ tenant.services_label }}</a>
+      <span class="scenario-badge">Demo: {{ scenario_details.label }}</span>
+    </div>
+
+    <div class="workspace">
+      <aside class="side-menu">
+        <div class="side-title">Main Menu</div>
+        <a class="{% if section == 'search' %}selected{% endif %}" href="/{{ tenant.slug }}/search?scenario={{ scenario.value }}">{{ tenant.search_label }}</a>
+        <span class="disabled-link">Teller Processing</span>
+        <span class="disabled-link">End of Day</span>
+        <span class="disabled-link">System Reports</span>
+      </aside>
+
+      <main class="content-panel">
+        <div class="breadcrumb">LegacyCore &gt; {% block breadcrumb %}Home{% endblock %}</div>
+        {% block content %}{% endblock %}
+      </main>
+    </div>
+
+    <div class="footer-bar">
+      LegacyCore 7.4 &nbsp;|&nbsp; Training environment &nbsp;|&nbsp; Fictional data only
+    </div>
+  </div>
+  {% block scripts %}{% endblock %}
+</body>
+</html>
+

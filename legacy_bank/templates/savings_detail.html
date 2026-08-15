@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}{{ tenant.savings_label }} Detail{% endblock %}
+{% block breadcrumb %}{{ tenant.accounts_label }} &gt; {{ tenant.savings_label }}{% endblock %}
+{% block content %}
+  <div class="panel-heading">{{ tenant.savings_label }} Detail</div>
+  <div class="panel-body">
+    <table class="detail-table savings-summary">
+      <tr><th>Account Type</th><td data-field="account-type">{{ tenant.savings_label }}</td></tr>
+      <tr><th>Account Number</th><td data-field="account-number">{{ member.savings.masked_number }}</td></tr>
+      <tr><th>{{ tenant.identifier_label }}</th><td data-field="member-id">{{ member.member_id }}</td></tr>
+      <tr class="balance-row"><th>{{ tenant.balance_label }}</th><td class="balance-value" data-field="savings-balance">{{ member.savings.formatted_balance }}</td></tr>
+      <tr><th>As of</th><td>Current business day</td></tr>
+    </table>
+
+    {% if show_risky_action %}
+      <div class="warning-box">
+        <strong>Training scenario:</strong> Account maintenance is a state-changing workflow and requires review.
+        <a href="/{{ tenant.slug }}/members/{{ member.member_id }}/accounts/savings/maintenance?scenario={{ scenario.value }}">Review Account Maintenance</a>
+      </div>
+    {% endif %}
+
+    <div class="button-row">
+      <a class="plain-link" href="/{{ tenant.slug }}/members/{{ member.member_id }}/accounts?scenario={{ scenario.value }}">Back to {{ tenant.accounts_label }}</a>
+    </div>
+  </div>
+{% endblock %}
+

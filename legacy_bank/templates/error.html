@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}{{ state_title }}{% endblock %}
+{% block breadcrumb %}System Message{% endblock %}
+{% block content %}
+  <div class="panel-heading">{{ state_title }}</div>
+  <div class="panel-body">
+    <div class="system-state" role="alert" data-state="{{ state_code }}">
+      <div class="state-code">{{ state_code }}</div>
+      <h1>{{ state_title }}</h1>
+      <p>{{ state_message }}</p>
+      <a class="button-link" href="{{ return_url }}">{{ return_label }}</a>
+    </div>
+  </div>
+{% endblock %}
+

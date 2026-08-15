@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}{{ tenant.person_label }} Detail{% endblock %}
+{% block breadcrumb %}{{ tenant.services_label }} &gt; {{ tenant.person_label }} Detail{% endblock %}
+{% block content %}
+  <div class="panel-heading">{{ tenant.person_label }} Detail</div>
+  <div class="panel-body">
+    <table class="detail-table">
+      <tr><th>{{ tenant.identifier_label }}</th><td data-field="member-id">{{ member.member_id }}</td></tr>
+      <tr><th>{{ tenant.person_label }} Name</th><td data-field="member-name">{{ member.name }}</td></tr>
+      <tr><th>Record Status</th><td><span class="status-active">ACTIVE</span></td></tr>
+    </table>
+    <div class="button-row">
+      <a class="button-link" href="/{{ tenant.slug }}/members/{{ member.member_id }}/accounts?scenario={{ scenario.value }}">View {{ tenant.accounts_label }}</a>
+      <a class="plain-link" href="/{{ tenant.slug }}/search?scenario={{ scenario.value }}">New Search</a>
+    </div>
+  </div>
+{% endblock %}
+

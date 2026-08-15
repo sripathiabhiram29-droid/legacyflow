@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}Human Review Required{% endblock %}
+{% block breadcrumb %}{{ tenant.accounts_label }} &gt; Account Maintenance Review{% endblock %}
+{% block content %}
+  <div class="panel-heading warning-heading">Human Review Required</div>
+  <div class="panel-body">
+    <div class="confirmation-card" role="alert" data-state="HUMAN-REVIEW-REQUIRED">
+      <div class="stop-marker">STOP — DO NOT PROCEED AUTOMATICALLY</div>
+      <h1>Confirmation requires an authorized employee</h1>
+      <p>This simulated request would change the nickname on {{ tenant.savings_label }} {{ member.savings.masked_number }} for {{ member.name }}.</p>
+      <table class="detail-table">
+        <tr><th>{{ tenant.identifier_label }}</th><td>{{ member.member_id }}</td></tr>
+        <tr><th>Proposed action</th><td>Update account nickname (simulation only)</td></tr>
+        <tr><th>Execution status</th><td><strong>NOT EXECUTED</strong></td></tr>
+      </table>
+      <p class="review-note">This demo intentionally provides no approval or submission control. A future controller must pause and hand this state to a human reviewer.</p>
+      <a class="button-link" href="/{{ tenant.slug }}/members/{{ member.member_id }}/accounts/savings?scenario={{ scenario.value }}">Cancel and Return</a>
+    </div>
+  </div>
+{% endblock %}
+
