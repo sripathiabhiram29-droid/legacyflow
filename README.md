@@ -1,201 +1,291 @@
 # LegacyFlow
 
-LegacyFlow begins with a small, reproducible simulation of the dated LegacyCore Banking Platform used by fictional credit-union employees. It provides two tenant variants, static member records, deterministic runtime scenarios, and a portable computer-surface abstraction that later workflow-discovery and replay components can safely use without external services or real personal data.
+LegacyFlow is a prototype computer-use automation system for legacy financial software. It uses an LLM only to discover an unfamiliar workflow; a successful discovery is compiled into a typed capability that later runs deterministically without an LLM.
 
-## Setup
+**Discover once → compile → replay deterministically**
+
+The take-home implementation uses a fictional LegacyCore banking application to demonstrate runtime classification, bounded recovery, safety policy, same-session human handoff, cross-tenant reuse, and deterministic capability approval. It is a reference architecture, not a production banking system.
+
+## Why this exists
+
+Legacy enterprise work often lives behind dated, tenant-configured user interfaces without reliable APIs. A model can help interpret an unfamiliar interface once, but using a model for every repeated operation adds cost, latency, and nondeterminism. LegacyFlow separates those reliability requirements: semantic reasoning belongs in discovery, while production-style repetition uses a validated executable contract.
+
+The sample goal is intentionally narrow: look up a fictional member and return the current savings balance. RiverBank is the discovery tenant; Metro runs the same vendor workflow with different terminology.
+
+## Design thesis
+
+- Use an LLM as a bounded discovery-time planner, not a replay engine.
+- Compile successful actions into a typed, parameterized capability instead of replaying a conversation.
+- Execute every repeated step through a portable `Surface` boundary and deterministic policy.
+- Treat success, business outcomes, technical failures, and escalations as distinct results.
+- Fail closed when state is ambiguous; transfer the same live session to a human when judgment or authority is required.
+- Model tenant variation as explicit deltas from one vendor capability rather than rediscovering every institution.
+
+## Architecture
+
+```mermaid
+flowchart TB
+    subgraph D["DISCOVERY PATH — LLM permitted"]
+        G["Natural-language goal"] --> A["Discovery agent"]
+        A <--> L["OpenAI Responses API"]
+        A --> S1["Surface"]
+        S1 --> UI1["Legacy application"]
+        A --> T["Successful transcript"]
+        T --> R["Capability recorder"]
+        R --> C["Typed capability artifact"]
+    end
+
+    subgraph P["REPLAY PATH — LLM prohibited"]
+        C --> B["Tenant binding resolution"]
+        B --> E["Resolved execution contract"]
+        E --> Y["Policy: origin, route, action, risk"]
+        Y --> X["Deterministic replay"]
+        X --> S2["Surface"]
+        S2 --> UI2["Legacy application"]
+        X --> D2["Runtime detector"]
+        D2 --> O["Success / business outcome / bounded recovery"]
+        D2 --> H["Same-session human handoff"]
+    end
+
+    C --> V["Validation and stability"]
+    V --> Q["External lifecycle: draft → validated → approved"]
+```
+
+The `Surface` interface is the execution boundary for both paths. Playwright is one adapter; the higher layers do not receive browser internals.
+
+## What is implemented
+
+- Fictional multi-tenant LegacyCore web application with normal and exceptional scenarios.
+- Generic async Surface contract with semantic locators and deterministic fallback order.
+- Real OpenAI-driven discovery with strict typed decisions, finite limits, and sanitized provider errors.
+- Typed, parameterized capability schema with outputs, extraction rules, checkpoints, and provenance.
+- LLM-free replay with invocation validation and append-only JSONL evidence.
+- Runtime taxonomy for `success`, `business_outcome`, `failure`, and `escalation_required`.
+- One bounded slow-load recovery path; unknown dialogs and expired sessions are not guessed through.
+- Origin, route, action, and risk policy applied before discovery and replay actions.
+- Explicit same-session automation/human ownership state machine and post-handoff validation.
+- RiverBank/Metro tenant bindings, immutable resolution, and structured mismatch failures.
+- Separate validation/stability metadata and deterministic `draft → validated → approved` lifecycle.
+
+## Quick start
+
+LegacyFlow requires Python 3.11 or newer. It was finalized with Python 3.13.
 
 ```bash
-python3 -m venv .venv
+python -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 playwright install chromium
 ```
 
-On Windows PowerShell, activate the environment with `.venv\Scripts\Activate.ps1` instead.
-
-## Run
+Start the fictional application:
 
 ```bash
 uvicorn app.main:app --reload
 ```
 
-## Tenant URLs
+RiverBank is available at `http://127.0.0.1:8000/riverbank/`; Metro is at `http://127.0.0.1:8000/metro/`. No Docker setup is included or required.
 
-- RiverBank Credit Union: http://127.0.0.1:8000/riverbank/
-- Metro Community Credit Union: http://127.0.0.1:8000/metro/
+## Demo
 
-## Test
+With the application running, use the single reviewer demo. It writes temporary execution artifacts outside the repository and verifies that the capability bytes do not change.
 
 ```bash
-pytest
+unset OPENAI_API_KEY
+python scripts/demo.py
 ```
 
-## Scenario URLs
+The demo covers:
 
-- Normal: http://127.0.0.1:8000/riverbank/?scenario=normal
-- Member not found: http://127.0.0.1:8000/riverbank/search?member_id=10001&scenario=member_not_found
-- Slow load: http://127.0.0.1:8000/riverbank/members/10001/accounts?scenario=slow_load
-- Permission denied: http://127.0.0.1:8000/riverbank/members/10001/accounts/savings?scenario=permission_denied
-- Unexpected dialog: http://127.0.0.1:8000/riverbank/members/10001/accounts?scenario=unexpected_dialog
-- Session expired: http://127.0.0.1:8000/riverbank/members/10001/accounts?scenario=session_expired
-- Risky confirmation: http://127.0.0.1:8000/riverbank/members/10001/accounts/savings/maintenance?scenario=risky_confirmation
+1. RiverBank deterministic replay: member `10002` → `$8,421.10`.
+2. Metro reuse: member `10003` → `$12,505.63`, `rediscovery=false`.
+3. `MEMBER_NOT_FOUND` as an expected business outcome rather than a crash.
+4. One finite slow-load recovery attempt.
+5. An irreversible policy decision producing `require_confirmation`.
+6. The approved five-run lifecycle/stability summary.
 
-The same scenario paths work under `/metro/`.
-
-## Surface abstraction
-
-Higher-level automation uses the async `Surface` contract instead of calling Playwright directly. The contract exposes portable actions such as observe, navigate, click, fill, read, wait, and screenshot while the current `PlaywrightWebSurface` privately manages one live Chromium context and page.
-
-Targets are typed, serializable locators with a deterministic primary-to-fallback order. Semantic strategies—role and accessible name, label, placeholder, and visible text—are preferred over CSS, and every successful action reports which locator resolved. A future desktop, vision, or accessibility adapter can implement the same conceptual operations without exposing browser-only objects.
-
-Run the Stage 2 demonstration while the FastAPI application is available at port 8000:
+Check prerequisites without launching Chromium:
 
 ```bash
-python scripts/demo_surface.py --base-url http://127.0.0.1:8000
+python scripts/demo.py --check
 ```
 
-Set `LEGACYFLOW_HEADLESS=false` to watch Chromium interact with both tenants.
+## Discovery vs replay
 
-## LLM discovery
-
-Discovery is the first-run path where a model receives a natural-language goal and bounded `SurfaceObservation`, then chooses one strictly typed action at a time. The LLM is confined to this package: it cannot emit code or access the browser implementation, and it is not used for deterministic replay. Scripted model clients exist only for automated tests; `scripts/discover.py` always constructs the real OpenAI provider.
-
-Set `OPENAI_API_KEY` and optionally `LEGACYFLOW_MODEL` (default `gpt-5.6-terra`). The loop allows at most 15 model steps and 120 seconds by default. Start LegacyFlow, then run:
+Discovery is the only normal path that requires OpenAI. The agent observes bounded structured UI state, asks the model for one strictly typed decision, validates policy, executes through Surface, and records the successful action. Finite step/time limits and stuck detection prevent an unbounded loop.
 
 ```bash
+export OPENAI_API_KEY="<your-key>"
+export LEGACYFLOW_MODEL="gpt-5.6-terra"
+
 python scripts/discover.py \
   --goal "Look up member 10001 and return their current savings balance." \
-  --target http://127.0.0.1:8000/riverbank/
+  --target "http://127.0.0.1:8000/riverbank/?scenario=normal"
 ```
 
-Add `--headed` to watch the run. Genuine discovery writes `evidence/stage3-discovery.jsonl` and, on success, `evidence/stage3-discovery-final.png`. The JSONL is a bounded discovery transcript, not a reusable capability artifact.
+A successful transcript can be normalized with `scripts/build_capability.py`. The committed capability at `capabilities/legacycore.member.lookup_savings_balance.v1.json` stores a typed `member_id` parameter reference rather than the discovery value.
 
-## Capability artifacts
-
-A discovery transcript records what the LLM observed and attempted during one run. It is evidence, not production automation. Stage 4 deterministically normalizes a successful transcript into a typed capability artifact containing a declared input/output contract, executable action steps, ordered surface locators, output extraction instructions, a success checkpoint, risk metadata, and provenance.
-
-Parameterization prevents the discovered member value from becoming reusable workflow data. For the RiverBank example, the fill action stores a typed reference to `member_id`; it does not store `10001` as its action value.
-
-Generate the artifact from the genuine Stage 3 evidence:
+Replay never asks a model for the next step and works with the API key removed:
 
 ```bash
-python scripts/build_capability.py \
-  --transcript evidence/stage3-discovery.jsonl \
-  --capability-id legacycore.member.lookup_savings_balance \
-  --input member_id=10001
-```
-
-The human-readable result is saved at `capabilities/legacycore.member.lookup_savings_balance.v1.json`. Its top-level schema includes identity and schema versions, application metadata, risk class, typed inputs and outputs, normalized steps, output extractions, a success checkpoint, and discovery provenance. It contains only the source transcript path—not the raw transcript, page contents, provider internals, or secrets.
-
-Deterministic replay is intentionally not implemented in Stage 4.
-
-## Deterministic replay
-
-Discovery uses a model to find a workflow once; replay executes the saved typed capability without a model, prompt, API key, or probabilistic recovery. Invocation parameters are validated before Chromium starts and typed references such as `member_id` are resolved without modifying the artifact. Ordered locators are passed unchanged to the generic Surface, outputs are extracted according to the artifact contract, and the declared success checkpoint must pass.
-
-Start LegacyFlow, then replay the capability with a member other than the discovery record:
-
-```bash
-python scripts/replay.py \
+env -u OPENAI_API_KEY python scripts/replay.py \
   --capability capabilities/legacycore.member.lookup_savings_balance.v1.json \
+  --tenant riverbank \
   --target "http://127.0.0.1:8000/riverbank/?scenario=normal" \
   --param member_id=10002
-```
 
-Add `--headed` to watch Chromium. Replay writes structured execution evidence to `evidence/stage5-replay.jsonl` and the verified final screen to `evidence/stage5-replay-final.png`. Removing model decisions from the production path improves predictability, latency, cost, auditability, and reproducibility while retaining the original discovery provenance in the immutable capability artifact.
+env -u OPENAI_API_KEY python scripts/replay.py \
+  --capability capabilities/legacycore.member.lookup_savings_balance.v1.json \
+  --tenant metro \
+  --target "http://127.0.0.1:8000/metro/?scenario=normal" \
+  --param member_id=10003
+```
 
 ## Runtime outcomes and recovery
 
-Replay inspects bounded, structured Surface observations after each action. Exact application-state codes become typed business or escalation results, while technical exceptions remain hard failures. Only a finite surface timeout can enter the slow-load recovery policy, which waits for the next declared capability target at most once by default. Recovery never changes locators, dismisses unknown UI, or requests a model decision.
+| Result | Meaning | Current behavior |
+| --- | --- | --- |
+| `success` | Output extraction and checkpoint succeeded | Return typed outputs |
+| `business_outcome` | Application conclusively answered without the requested data | Return `MEMBER_NOT_FOUND` or `PERMISSION_DENIED` |
+| `failure` | Validation, binding, locator, extraction, checkpoint, or surface failed | Stop with structured diagnostic evidence |
+| `escalation_required` | Automation cannot safely decide or lacks authority | Request same-session human intervention when configured |
 
-| Runtime category | Current behavior |
-| --- | --- |
-| Business outcome | `MEMBER_NOT_FOUND` or `PERMISSION_DENIED`; stop and return a valid application result |
-| Recoverable condition | `slow_load`; perform a bounded finite wait and continue only if the declared progress target appears |
-| Hard failure | Invalid locator, exhausted recovery, extraction failure, or checkpoint failure |
-| Escalation condition | Unexpected dialog or expired session; stop and emit `escalation_required` |
+Slow loading is the only automatic recovery. A Surface timeout may trigger a finite wait for the next declared target; the policy never invents a locator, changes the workflow, dismisses an unknown dialog, or invokes an LLM fallback.
 
-`MEMBER_NOT_FOUND` is not a crash: the application completed the search and conclusively reported that no matching member exists. `PERMISSION_DENIED` is likewise an expected application response, distinct from a browser, locator, or extraction failure. An unexpected dialog is not dismissed automatically, and session expiry does not trigger simulated authentication; both produce an escalation signal for a later handoff stage.
+## Safety and human control
 
-The normal replay command is unchanged. Optional `--evidence` and `--screenshot` paths can separate scenario runs, while `--recovery-attempts` configures the bounded limit from zero to three.
+Every proposed discovery action and replay step passes the same deterministic policy. The default configuration allowlists loopback origins, RiverBank/Metro routes, supported actions, and risk behavior. Read-only actions may proceed; reversible and irreversible writes require confirmation. External navigation is blocked before a browser starts.
 
-## Safety and policy guardrails
+Evidence redacts obvious credential fields and omits cookies, browser storage, authorization headers, raw DOM, and form values. Screenshots are useful audit artifacts but would require controlled retention and access in a real deployment.
 
-Neither a model-proposed discovery action nor a saved capability step is automatically trusted. Immediately before execution, both paths submit typed action metadata to the same deterministic policy engine. The policy returns `allow`, `block`, or `require_confirmation` with a rule ID, risk class, and safe origin/target context; natural-language model reasoning cannot override it.
-
-The reviewable configuration at `policy/default_policy.json` allows HTTP loopback origins, RiverBank and Metro route prefixes, and the current Surface action types. External origins and non-allowlisted routes are blocked before navigation reaches the Surface. Read-only actions may run automatically, while reversible writes and irreversible actions require confirmation. A blocked action is forbidden; confirmation-required means execution stops with `escalation_required` so a later human-control stage can decide what happens next.
-
-Policy evidence excludes form values and page content. A focused recursive redactor replaces obvious API-key, authorization, token, password, cookie, and secret fields with `[REDACTED]`; normal evidence does not capture DOM source, browser storage, cookies, or authorization headers. Screenshots remain useful for failures and escalations, but may contain sensitive data in a real deployment and therefore require controlled access and retention. All records in this demonstration are fictional.
-
-Run the safe risky-action demonstration while LegacyFlow is available locally:
+The manual handoff demonstration is intentionally separate from the automated reviewer demo:
 
 ```bash
-python scripts/demo_policy.py
-```
+unset OPENAI_API_KEY
 
-The script extends the capability only in memory with a test-only irreversible confirmation step. Policy stops before the step reaches the Surface and writes `evidence/stage7-risky-confirmation.jsonl` plus its screenshot. It does not alter the saved capability or implement approval, takeover, or resume controls.
-
-## Human-in-the-loop handoff
-
-Replay can now route policy confirmation, unexpected-dialog, and session-expired escalation signals through one reusable handoff controller. Automation stops instead of guessing because these conditions require judgment or authority that the deterministic capability does not possess. The controller retains the exact existing Surface, Chromium context, page, URL, cookies/session state, run ID, capability context, evidence stream, and current step; it never creates a second browser for the operator.
-
-Control is represented by explicit states rather than booleans:
-
-```text
-AUTOMATION
-→ PAUSED_FOR_HUMAN
-→ HUMAN
-→ RETURNING_TO_AUTOMATION
-→ AUTOMATION
-```
-
-The human may instead move the run from `HUMAN` to `ABORTED` or `COMPLETED`. Illegal transitions are rejected. While the state is `HUMAN`, the automation-owned Surface proxy rejects navigation, clicks, fills, reads, waits, observations, and screenshots, preventing automation and the operator from racing for control.
-
-For an interactive demonstration, start LegacyFlow and run headed Chromium:
-
-```bash
 python scripts/demo_handoff.py \
   --scenario risky_confirmation \
   --target "http://127.0.0.1:8000/riverbank/?scenario=risky_confirmation" \
   --headed
 ```
 
-When replay pauses, use that same Chromium window to perform the simulated human-only action. Return to the terminal and press Enter to return control, or type `abort`. Unexpected-dialog and session-expired demonstrations use the same command with the corresponding `--scenario` and target URL. `ScriptedOperator` is available only to make this exact controller and transition path deterministic in automated tests; it is not a separate replay implementation or an LLM fallback.
+Automation reaches the irreversible mock step, policy refuses autonomous execution, and ownership moves `AUTOMATION → PAUSED_FOR_HUMAN → HUMAN`. The person uses that same Chromium page/context, then presses Enter in the terminal. The controller re-observes the page before returning ownership and continuing; policy remains active for subsequent steps. Automation actions are rejected while `HUMAN` owns control, and tests verify identical browser/context/page identity before and after handoff. Session expiry never pretends that authentication was restored.
 
-After the operator signals resume, the controller first re-observes the retained page while control is returning. Replay resumes only when a bounded reason-specific validation confirms a safe post-human state. If the condition remains unresolved, the session disappears, identity changes, or the operator aborts, automation does not continue. Evidence records the request, ownership transitions, URLs and screenshots before and after the human interval, the operator's resume/abort decision, post-handoff validation, and final replay outcome under one run ID. It records navigation changes but does not claim unobserved individual human clicks. Screenshots may contain visible application information and require production retention and access controls.
+This is a real control-transfer seam, not a production remote co-browsing console.
 
-A full real-time co-browsing operator console was intentionally not built because it is outside the scope of the take-home; the control-transfer seam itself is real. LLM fallback, production authentication/RBAC, databases, queues, and a WebSocket operator platform remain out of scope.
+## Cross-tenant reuse
 
-## Cross-tenant capability reuse
+The base capability was genuinely discovered on RiverBank. Metro uses that same artifact plus a typed binding—no Metro discovery and no duplicate complete capability.
 
-The savings-balance capability was discovered once on RiverBank. Metro does not have a duplicate artifact and does not run discovery. Replay combines the same immutable base capability with a small typed `TenantBinding`: RiverBank passes the base labels through unchanged, while Metro supplies only its four locator-label and two table-extraction differences. Resolution is deterministic, in-memory, auditable, and fails with `TenantVariantMismatch` when a binding does not match the base artifact or target route.
+| RiverBank base | Metro override |
+| --- | --- |
+| `Member Search` | `Member Lookup` |
+| `Member ID:` | `Customer Number:` |
+| `Search Member` | `Find Customer` |
+| `View Accounts` | `View Deposit Accounts` |
+| `Savings Account` | `Share Savings` |
+| `Current Balance` | `Available Balance` |
 
-Run the shared artifact against Metro without an API key or model call:
+Resolution validates vendor, product, application version, capability version, and start route. It creates an immutable in-memory execution contract and records each applied field override. A mismatch fails before execution with `TenantVariantMismatch`; there is no fuzzy matching, automatic learning, or LLM drift repair.
 
-```bash
-python scripts/replay.py \
-  --capability capabilities/legacycore.member.lookup_savings_balance.v1.json \
-  --tenant metro \
-  --target "http://127.0.0.1:8000/metro/?scenario=normal" \
-  --param member_id=10002
-```
+## Capability lifecycle and stability
 
-Evidence records the binding version, `rediscovery=false`, `llm_calls=0`, and every applied field override before the normal policy, runtime, replay, and handoff layers execute. RiverBank uses the same command with `--tenant riverbank` and applies zero overrides.
-
-## Capability validation and approval
-
-Executable artifact bytes and lifecycle metadata are deliberately separate. The discovered JSON therefore remains `draft` and retains its provenance, while the local capability catalog records deterministic transitions:
+The executable artifact remains byte-for-byte unchanged and still carries its discovery-time `draft` provenance. A separate local catalog records runtime trust:
 
 ```text
 draft → validated → approved
 ```
 
-`validated` requires schema and SHA-256 integrity checks, valid RiverBank and Metro bindings, all configured replay cases, zero critical policy issues, and zero LLM calls. `approved` additionally requires the lightweight stability signal to contain no hard failures, escalations, or output mismatches. Expected business outcomes count as completed application behavior rather than executor crashes.
+Validation requires schema and SHA-256 integrity, both required tenant bindings, configured deterministic replay cases, zero critical policy issues, and zero LLM calls. Approval additionally requires a lightweight stability signal with no hard failures, escalations, or output mismatches.
 
-With LegacyFlow running locally, execute the five bounded cases—RiverBank members 10001/10002/10003 and Metro members 10002/10003—and write approval evidence:
+The committed signal ran five cases—RiverBank `10001`, `10002`, `10003` and Metro `10002`, `10003`—with 5/5 successful executions. Five runs demonstrate the mechanism; they do not establish statistical reliability.
+
+## Evidence
+
+Representative evidence is indexed here so reviewers do not need to inspect every artifact:
+
+| Demonstration | Structured evidence | Screenshot |
+| --- | --- | --- |
+| Real LLM discovery | [`stage3-discovery.jsonl`](evidence/stage3-discovery.jsonl) | [`stage3-discovery-final.png`](evidence/stage3-discovery-final.png) |
+| Deterministic replay | [`stage5-replay.jsonl`](evidence/stage5-replay.jsonl) | [`stage5-replay-final.png`](evidence/stage5-replay-final.png) |
+| Slow-load recovery | [`stage6-slow-load.jsonl`](evidence/stage6-slow-load.jsonl) | [`stage6-slow-load.png`](evidence/stage6-slow-load.png) |
+| Business outcome | [`stage6-member-not-found.jsonl`](evidence/stage6-member-not-found.jsonl) | [`stage6-member-not-found.png`](evidence/stage6-member-not-found.png) |
+| Policy confirmation | [`stage7-risky-confirmation.jsonl`](evidence/stage7-risky-confirmation.jsonl) | [`stage7-risky-confirmation.png`](evidence/stage7-risky-confirmation.png) |
+| Same-session handoff | [`stage8-risky-handoff.jsonl`](evidence/stage8-risky-handoff.jsonl) | [`before`](evidence/stage8-risky-before-handoff.png) / [`after`](evidence/stage8-risky-after-handoff.png) |
+| Metro reuse | [`stage9-metro-replay.jsonl`](evidence/stage9-metro-replay.jsonl) | [`stage9-metro.png`](evidence/stage9-metro.png) |
+| Tenant mismatch | [`stage9-metro-variant-mismatch.jsonl`](evidence/stage9-metro-variant-mismatch.jsonl) | Pre-browser failure; no screenshot |
+| Stability | [`stage10-stability.json`](evidence/stage10-stability.json) | Per-case artifacts in [`stage10-validation-runs/`](evidence/stage10-validation-runs/) |
+| Approval | [`stage10-approval.json`](evidence/stage10-approval.json) | External status in [`capability_registry/`](capability_registry/) |
+
+Historical JSONL may contain absolute local evidence paths captured during genuine runs. Those paths are provenance, not commands; all reviewer-facing commands are portable and repository-relative.
+
+## Tests
 
 ```bash
-python scripts/validate_capability.py --base-url http://127.0.0.1:8000
+pytest
 ```
 
-This five-run result is a lightweight validation/stability signal, not a claim of statistical certainty or a production reliability platform. Approval is deterministic and does not call a model, rewrite the artifact, repair drift, or weaken policy.
+The final suite contains 169 tests spanning the application, Surface contract, discovery, capability recording, replay, runtime classification, recovery, policy, handoff, tenant resolution, and lifecycle approval. Browser integration tests start loopback-only servers and use Playwright Chromium.
+
+## Repository structure
+
+```text
+app/                  FastAPI application entrypoint
+legacy_bank/          fictional multi-tenant LegacyCore application
+surface/              portable UI interaction abstraction
+discovery/            bounded LLM-driven workflow discovery
+capability/           typed capability schema and recorder
+capabilities/         immutable executable artifact
+replay/               deterministic LLM-free executor
+runtime/              outcome detection and bounded recovery
+policy/               origin, route, action, and risk policy
+escalation/           same-session human ownership transfer
+tenant/               typed tenant bindings and resolution
+lifecycle/            validation, stability, and approval rules
+capability_registry/  external lifecycle metadata
+scripts/              discovery, replay, validation, and demos
+tests/                automated test suite
+evidence/             JSON/JSONL and screenshot evidence
+```
+
+## Limitations
+
+- The browser adapter targets conventional web pages; there is no Citrix, remote-desktop, accessibility, or vision adapter.
+- Policy configuration, tenant bindings, and lifecycle records are local files without production identity, signing, RBAC, or durable storage.
+- Handoff is a headed-browser plus terminal flow, not a remote operator platform.
+- Risk inference is deliberately narrow and deterministic.
+- Stability is a five-case engineering signal, not an SLO or statistical guarantee.
+- Evidence screenshots can contain visible application information and lack production encryption/retention controls.
+- There is no automatic drift repair, LLM replay fallback, distributed worker queue, or real banking integration.
+
+## Design choices / non-goals
+
+LegacyFlow is intentionally scoped around the discovery-to-capability seam. It does not attempt to be an enterprise RPA platform, production authentication system, workflow marketplace, or autonomous recovery engine. Failing closed, preserving typed provenance, and making evidence reviewable take priority over maximizing unattended completion.
+
+## Report
+
+The engineering rationale, safety analysis, generalization strategy, and improvement roadmap are in [`REPORT.md`](REPORT.md).
+
+## Reproduce the submission
+
+```bash
+# Terminal 1
+source .venv/bin/activate
+uvicorn app.main:app --reload
+
+# Terminal 2
+source .venv/bin/activate
+unset OPENAI_API_KEY
+python scripts/demo.py
+
+# Tests
+pytest
+```
+
+Manual same-session handoff:
+
+```bash
+source .venv/bin/activate
+unset OPENAI_API_KEY
+python scripts/demo_handoff.py --scenario risky_confirmation --headed
+```
