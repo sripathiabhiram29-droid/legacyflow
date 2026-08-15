@@ -144,7 +144,7 @@ env -u OPENAI_API_KEY python scripts/replay.py \
 ## Runtime outcomes and recovery
 
 | Result | Meaning | Current behavior |
-| --- | --- | --- |
+|---|---|---|
 | `success` | Output extraction and checkpoint succeeded | Return typed outputs |
 | `business_outcome` | Application conclusively answered without the requested data | Return `MEMBER_NOT_FOUND` or `PERMISSION_DENIED` |
 | `failure` | Validation, binding, locator, extraction, checkpoint, or surface failed | Stop with structured diagnostic evidence |
@@ -178,7 +178,7 @@ This is a real control-transfer seam, not a production remote co-browsing consol
 The base capability was genuinely discovered on RiverBank. Metro uses that same artifact plus a typed binding—no Metro discovery and no duplicate complete capability.
 
 | RiverBank base | Metro override |
-| --- | --- |
+|---|---|
 | `Member Search` | `Member Lookup` |
 | `Member ID:` | `Customer Number:` |
 | `Search Member` | `Find Customer` |
@@ -191,6 +191,8 @@ Resolution validates vendor, product, application version, capability version, a
 ## Capability lifecycle and stability
 
 The executable artifact remains byte-for-byte unchanged and still carries its discovery-time `draft` provenance. A separate local catalog records runtime trust:
+
+The artifact’s `draft` field records immutable discovery-time provenance; operational trust is tracked separately in the lifecycle registry so approval does not mutate executable bytes.
 
 ```text
 draft → validated → approved
@@ -205,7 +207,7 @@ The committed signal ran five cases—RiverBank `10001`, `10002`, `10003` and Me
 Representative evidence is indexed here so reviewers do not need to inspect every artifact:
 
 | Demonstration | Structured evidence | Screenshot |
-| --- | --- | --- |
+|---|---|---|
 | Real LLM discovery | [`stage3-discovery.jsonl`](evidence/stage3-discovery.jsonl) | [`stage3-discovery-final.png`](evidence/stage3-discovery-final.png) |
 | Deterministic replay | [`stage5-replay.jsonl`](evidence/stage5-replay.jsonl) | [`stage5-replay-final.png`](evidence/stage5-replay-final.png) |
 | Slow-load recovery | [`stage6-slow-load.jsonl`](evidence/stage6-slow-load.jsonl) | [`stage6-slow-load.png`](evidence/stage6-slow-load.png) |
