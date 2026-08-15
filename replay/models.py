@@ -1,0 +1,29 @@
+"""Typed invocation and finite runtime configuration for deterministic replay."""
+
+from pathlib import Path
+from typing import TypeAlias
+
+from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field
+
+
+ReplayParameterValue: TypeAlias = str | int | float | bool
+
+
+class ReplayInvocation(BaseModel):
+    """One request to execute a saved capability against a target surface."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    capability_path: Path
+    parameters: dict[str, ReplayParameterValue] = Field(default_factory=dict)
+    target_url: AnyHttpUrl
+
+
+class ReplayExecutorConfig(BaseModel):
+    """Bounded execution settings and evidence destinations."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    evidence_path: Path
+    final_screenshot_path: Path
+    overall_timeout_seconds: float = Field(default=60.0, ge=1.0, le=300.0)

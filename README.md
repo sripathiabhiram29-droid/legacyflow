@@ -88,3 +88,18 @@ python scripts/build_capability.py \
 The human-readable result is saved at `capabilities/legacycore.member.lookup_savings_balance.v1.json`. Its top-level schema includes identity and schema versions, application metadata, risk class, typed inputs and outputs, normalized steps, output extractions, a success checkpoint, and discovery provenance. It contains only the source transcript path—not the raw transcript, page contents, provider internals, or secrets.
 
 Deterministic replay is intentionally not implemented in Stage 4.
+
+## Deterministic replay
+
+Discovery uses a model to find a workflow once; replay executes the saved typed capability without a model, prompt, API key, or probabilistic recovery. Invocation parameters are validated before Chromium starts and typed references such as `member_id` are resolved without modifying the artifact. Ordered locators are passed unchanged to the generic Surface, outputs are extracted according to the artifact contract, and the declared success checkpoint must pass.
+
+Start LegacyFlow, then replay the capability with a member other than the discovery record:
+
+```bash
+python scripts/replay.py \
+  --capability capabilities/legacycore.member.lookup_savings_balance.v1.json \
+  --target "http://127.0.0.1:8000/riverbank/?scenario=normal" \
+  --param member_id=10002
+```
+
+Add `--headed` to watch Chromium. Replay writes structured execution evidence to `evidence/stage5-replay.jsonl` and the verified final screen to `evidence/stage5-replay-final.png`. Removing model decisions from the production path improves predictability, latency, cost, auditability, and reproducibility while retaining the original discovery provenance in the immutable capability artifact.
