@@ -69,3 +69,22 @@ python scripts/discover.py \
 ```
 
 Add `--headed` to watch the run. Genuine discovery writes `evidence/stage3-discovery.jsonl` and, on success, `evidence/stage3-discovery-final.png`. The JSONL is a bounded discovery transcript, not a reusable capability artifact.
+
+## Capability artifacts
+
+A discovery transcript records what the LLM observed and attempted during one run. It is evidence, not production automation. Stage 4 deterministically normalizes a successful transcript into a typed capability artifact containing a declared input/output contract, executable action steps, ordered surface locators, output extraction instructions, a success checkpoint, risk metadata, and provenance.
+
+Parameterization prevents the discovered member value from becoming reusable workflow data. For the RiverBank example, the fill action stores a typed reference to `member_id`; it does not store `10001` as its action value.
+
+Generate the artifact from the genuine Stage 3 evidence:
+
+```bash
+python scripts/build_capability.py \
+  --transcript evidence/stage3-discovery.jsonl \
+  --capability-id legacycore.member.lookup_savings_balance \
+  --input member_id=10001
+```
+
+The human-readable result is saved at `capabilities/legacycore.member.lookup_savings_balance.v1.json`. Its top-level schema includes identity and schema versions, application metadata, risk class, typed inputs and outputs, normalized steps, output extractions, a success checkpoint, and discovery provenance. It contains only the source transcript path—not the raw transcript, page contents, provider internals, or secrets.
+
+Deterministic replay is intentionally not implemented in Stage 4.
