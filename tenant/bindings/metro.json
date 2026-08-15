@@ -1,0 +1,47 @@
+{
+  "tenant_id": "metro",
+  "vendor": "LegacyCore",
+  "product": "Banking Platform",
+  "version_hint": "7.4",
+  "base_capability_id": "legacycore.member.lookup_savings_balance",
+  "base_capability_version": "1.0.0",
+  "binding_version": "1.0.0",
+  "start_route_prefix": "/metro/",
+  "locator_overrides": [
+    {
+      "step_id": "click-member-search",
+      "expected_base_value": "Member Search",
+      "resolved_value": "Member Lookup"
+    },
+    {
+      "step_id": "fill-member-id",
+      "expected_base_value": "Member ID:",
+      "resolved_value": "Customer Number:"
+    },
+    {
+      "step_id": "click-search-member",
+      "expected_base_value": "Search Member",
+      "resolved_value": "Find Customer"
+    },
+    {
+      "step_id": "click-view-accounts",
+      "expected_base_value": "View Accounts",
+      "resolved_value": "View Deposit Accounts"
+    }
+  ],
+  "extraction_overrides": [
+    {
+      "output": "savings_balance",
+      "field": "row_value",
+      "expected_base_value": "Savings Account",
+      "resolved_value": "Share Savings"
+    },
+    {
+      "output": "savings_balance",
+      "field": "value_column",
+      "expected_base_value": "Current Balance",
+      "resolved_value": "Available Balance"
+    }
+  ],
+  "last_validated_at": null
+}

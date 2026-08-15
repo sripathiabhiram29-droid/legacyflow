@@ -16,6 +16,8 @@ from replay.executor import ReplayExecutor
 from replay.models import ReplayExecutorConfig, ReplayInvocation
 from replay.results import ReplayStatus
 from surface.playwright_surface import PlaywrightSurfaceConfig, PlaywrightWebSurface
+from tenant.errors import TenantBindingNotFound
+from tenant.registry import TenantRegistry
 
 
 def _parameters(values: list[str]) -> dict[str, str]:
@@ -35,6 +37,11 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--capability", required=True, help="Capability JSON path")
     parser.add_argument("--target", required=True, help="Starting application URL")
+    parser.add_argument(
+        "--tenant",
+        choices=("riverbank", "metro"),
+        help="Resolve a typed tenant binding before deterministic replay",
+    )
     parser.add_argument(
         "--param",
         action="append",
@@ -73,6 +80,11 @@ async def run(args: argparse.Namespace) -> int:
     try:
         parameters = _parameters(args.param)
         capability = load_capability_artifact(capability_path)
+        tenant_binding = (
+            TenantRegistry().resolve(args.tenant, capability.id)
+            if args.tenant is not None
+            else None
+        )
         invocation = ReplayInvocation(
             capability_path=capability_path,
             parameters=parameters,
@@ -84,7 +96,7 @@ async def run(args: argparse.Namespace) -> int:
             overall_timeout_seconds=args.timeout_seconds,
             recovery_attempt_limit=args.recovery_attempts,
         )
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, TenantBindingNotFound) as error:
         print(f"Replay configuration error: {error}", file=sys.stderr)
         return 2
 
@@ -97,7 +109,7 @@ async def run(args: argparse.Namespace) -> int:
         ),
         config=config,
     )
-    result = await executor.run(capability, invocation)
+    result = await executor.run(capability, invocation, tenant_binding)
     print(json.dumps(result.model_dump(mode="json"), indent=2))
     return (
         0

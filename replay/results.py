@@ -117,6 +117,11 @@ class ReplaySummaryEvidence(BaseModel):
     status: ReplayStatus
     capability_id: str
     capability_version: str
+    tenant: str | None = None
+    base_capability_id: str
+    base_capability_version: str
+    binding_version: str | None = None
+    rediscovery: Literal[False] = False
     outputs: dict[str, str] = Field(default_factory=dict)
     steps_executed: int = Field(ge=0)
     llm_calls: Literal[0] = 0
@@ -138,6 +143,11 @@ class ReplayResult(BaseModel):
     run_id: str
     capability_id: str
     capability_version: str
+    tenant: str | None = None
+    base_capability_id: str
+    base_capability_version: str
+    binding_version: str | None = None
+    rediscovery: Literal[False] = False
     parameters: dict[str, ReplayParameterValue] = Field(default_factory=dict)
     outputs: dict[str, str] = Field(default_factory=dict)
     steps_executed: int = Field(ge=0)
@@ -157,6 +167,11 @@ class ReplayResult(BaseModel):
             run_id=self.run_id,
             capability_id=self.capability_id,
             capability_version=self.capability_version,
+            tenant=self.tenant,
+            base_capability_id=self.base_capability_id,
+            base_capability_version=self.base_capability_version,
+            binding_version=self.binding_version,
+            rediscovery=self.rediscovery,
             outputs=self.outputs,
             steps_executed=self.steps_executed,
             outcome=self.outcome,

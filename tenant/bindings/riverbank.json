@@ -1,0 +1,13 @@
+{
+  "tenant_id": "riverbank",
+  "vendor": "LegacyCore",
+  "product": "Banking Platform",
+  "version_hint": "7.4",
+  "base_capability_id": "legacycore.member.lookup_savings_balance",
+  "base_capability_version": "1.0.0",
+  "binding_version": "1.0.0",
+  "start_route_prefix": "/riverbank/",
+  "locator_overrides": [],
+  "extraction_overrides": [],
+  "last_validated_at": null
+}

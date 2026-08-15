@@ -1,0 +1,91 @@
+{
+  "event": "capability_stability",
+  "capability_id": "legacycore.member.lookup_savings_balance",
+  "artifact_version": "1.0.0",
+  "runs": [
+    {
+      "run_number": 1,
+      "case_id": "riverbank-10001",
+      "tenant": "riverbank",
+      "status": "success",
+      "outputs": {
+        "savings_balance": "$5,231.42"
+      },
+      "expected_output_matched": true,
+      "recovery_events": 0,
+      "llm_calls": 0,
+      "run_id": "run-4bf87e77-38af-48ef-8568-de729152c01e",
+      "failure_type": null
+    },
+    {
+      "run_number": 2,
+      "case_id": "riverbank-10002",
+      "tenant": "riverbank",
+      "status": "success",
+      "outputs": {
+        "savings_balance": "$8,421.10"
+      },
+      "expected_output_matched": true,
+      "recovery_events": 0,
+      "llm_calls": 0,
+      "run_id": "run-e16a56f5-e9c5-4aa1-bee6-c501d47b6ccc",
+      "failure_type": null
+    },
+    {
+      "run_number": 3,
+      "case_id": "riverbank-10003",
+      "tenant": "riverbank",
+      "status": "success",
+      "outputs": {
+        "savings_balance": "$12,505.63"
+      },
+      "expected_output_matched": true,
+      "recovery_events": 0,
+      "llm_calls": 0,
+      "run_id": "run-900cc615-638e-45e9-80e3-50a68828e623",
+      "failure_type": null
+    },
+    {
+      "run_number": 4,
+      "case_id": "metro-10002",
+      "tenant": "metro",
+      "status": "success",
+      "outputs": {
+        "savings_balance": "$8,421.10"
+      },
+      "expected_output_matched": true,
+      "recovery_events": 0,
+      "llm_calls": 0,
+      "run_id": "run-ca154c1e-4fa2-4add-80aa-9515f9cd995d",
+      "failure_type": null
+    },
+    {
+      "run_number": 5,
+      "case_id": "metro-10003",
+      "tenant": "metro",
+      "status": "success",
+      "outputs": {
+        "savings_balance": "$12,505.63"
+      },
+      "expected_output_matched": true,
+      "recovery_events": 0,
+      "llm_calls": 0,
+      "run_id": "run-a9541905-fe6b-476e-9439-14d43c331742",
+      "failure_type": null
+    }
+  ],
+  "summary": {
+    "total_runs": 5,
+    "successful_executions": 5,
+    "business_outcomes": 0,
+    "hard_failures": 0,
+    "escalations": 0,
+    "recovery_events": 0,
+    "output_mismatches": 0,
+    "success_rate": 1.0,
+    "qualified_completion_rate": 1.0,
+    "approved_for_unattended_replay": true,
+    "interpretation": "lightweight_validation_signal"
+  },
+  "llm_calls": 0
+}

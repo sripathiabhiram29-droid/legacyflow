@@ -65,6 +65,14 @@ from runtime.recovery import DeterministicRecoveryPolicy
 from surface.base import Surface
 from surface.errors import SurfaceError, SurfaceTimeoutError
 from surface.models import InteractionResult, LocatorBundle, LocatorResolutionEvidence
+from tenant.errors import TenantVariantMismatch
+from tenant.models import (
+    TenantBinding,
+    TenantBindingResolved,
+    TenantResolution,
+    TenantVariantMismatchEvidence,
+)
+from tenant.resolution import resolve_tenant_capability
 
 
 def _duration_ms(started_at: float) -> int:
@@ -122,11 +130,15 @@ class ReplayExecutor:
         self._completed_steps = 0
         self._recoveries = []
         self._handoffs: list[HandoffOutcome] = []
+        self._base_capability: CapabilityArtifact | None = None
+        self._tenant_binding: TenantBinding | None = None
+        self._tenant_resolution: TenantResolution | None = None
 
     async def run(
         self,
         capability: CapabilityArtifact,
         invocation: ReplayInvocation,
+        tenant_binding: TenantBinding | None = None,
     ) -> ReplayResult:
         """Validate first, then execute with finite timeout and guaranteed cleanup."""
 
@@ -138,6 +150,9 @@ class ReplayExecutor:
         self._completed_steps = 0
         self._recoveries = []
         self._handoffs = []
+        self._base_capability = capability
+        self._tenant_binding = tenant_binding
+        self._tenant_resolution = None
         try:
             validate_invocation(capability, invocation)
         except ReplayValidationError as error:
@@ -152,6 +167,54 @@ class ReplayExecutor:
             )
             self.evidence.append(result.evidence_summary())
             return result
+
+        if tenant_binding is not None:
+            try:
+                resolution = resolve_tenant_capability(
+                    capability,
+                    tenant_binding,
+                    target_url=str(invocation.target_url),
+                )
+            except TenantVariantMismatch as error:
+                self.evidence.append(
+                    TenantVariantMismatchEvidence(
+                        tenant=error.tenant,
+                        capability_id=error.capability_id,
+                        binding_version=error.binding_version,
+                        component=error.component,
+                        expected=error.expected,
+                        observed=error.observed,
+                    )
+                )
+                result = self._result(
+                    capability,
+                    invocation,
+                    status=ReplayStatus.FAILURE,
+                    failure=ReplayFailure(
+                        failure_type="TenantVariantMismatch",
+                        message=str(error),
+                        action="tenant_resolution",
+                        expected=error.expected,
+                        observed=error.observed,
+                        current_url=str(invocation.target_url),
+                        evidence_references=(str(self.evidence.path),),
+                    ),
+                )
+                self.evidence.append(result.evidence_summary())
+                return result
+            self._tenant_resolution = resolution
+            capability = resolution.resolved_capability
+            self.evidence.append(
+                TenantBindingResolved(
+                    tenant=tenant_binding.tenant_id,
+                    base_capability_id=self._base_capability.id,
+                    base_capability_version=self._base_capability.version,
+                    binding_version=tenant_binding.binding_version,
+                    override_count=len(resolution.events),
+                )
+            )
+            for event in resolution.events:
+                self.evidence.append(event)
 
         invocation_policy = self.policy_engine.evaluate(
             PolicyActionRequest(
@@ -954,6 +1017,26 @@ class ReplayExecutor:
             run_id=self._run_id,
             capability_id=capability.id,
             capability_version=capability.version,
+            tenant=(
+                self._tenant_binding.tenant_id
+                if self._tenant_binding is not None
+                else capability.application.tenant
+            ),
+            base_capability_id=(
+                self._base_capability.id
+                if self._base_capability is not None
+                else capability.id
+            ),
+            base_capability_version=(
+                self._base_capability.version
+                if self._base_capability is not None
+                else capability.version
+            ),
+            binding_version=(
+                self._tenant_binding.binding_version
+                if self._tenant_binding is not None
+                else None
+            ),
             parameters=invocation.parameters,
             outputs=outputs or {},
             steps_executed=steps_executed,

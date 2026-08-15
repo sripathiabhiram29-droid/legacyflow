@@ -164,4 +164,38 @@ When replay pauses, use that same Chromium window to perform the simulated human
 
 After the operator signals resume, the controller first re-observes the retained page while control is returning. Replay resumes only when a bounded reason-specific validation confirms a safe post-human state. If the condition remains unresolved, the session disappears, identity changes, or the operator aborts, automation does not continue. Evidence records the request, ownership transitions, URLs and screenshots before and after the human interval, the operator's resume/abort decision, post-handoff validation, and final replay outcome under one run ID. It records navigation changes but does not claim unobserved individual human clicks. Screenshots may contain visible application information and require production retention and access controls.
 
-A full real-time co-browsing operator console was intentionally not built because it is outside the scope of the take-home; the control-transfer seam itself is real. Cross-tenant overrides, capability approval and stability scoring, LLM fallback, production authentication/RBAC, databases, queues, and a WebSocket operator platform remain out of scope.
+A full real-time co-browsing operator console was intentionally not built because it is outside the scope of the take-home; the control-transfer seam itself is real. LLM fallback, production authentication/RBAC, databases, queues, and a WebSocket operator platform remain out of scope.
+
+## Cross-tenant capability reuse
+
+The savings-balance capability was discovered once on RiverBank. Metro does not have a duplicate artifact and does not run discovery. Replay combines the same immutable base capability with a small typed `TenantBinding`: RiverBank passes the base labels through unchanged, while Metro supplies only its four locator-label and two table-extraction differences. Resolution is deterministic, in-memory, auditable, and fails with `TenantVariantMismatch` when a binding does not match the base artifact or target route.
+
+Run the shared artifact against Metro without an API key or model call:
+
+```bash
+python scripts/replay.py \
+  --capability capabilities/legacycore.member.lookup_savings_balance.v1.json \
+  --tenant metro \
+  --target "http://127.0.0.1:8000/metro/?scenario=normal" \
+  --param member_id=10002
+```
+
+Evidence records the binding version, `rediscovery=false`, `llm_calls=0`, and every applied field override before the normal policy, runtime, replay, and handoff layers execute. RiverBank uses the same command with `--tenant riverbank` and applies zero overrides.
+
+## Capability validation and approval
+
+Executable artifact bytes and lifecycle metadata are deliberately separate. The discovered JSON therefore remains `draft` and retains its provenance, while the local capability catalog records deterministic transitions:
+
+```text
+draft → validated → approved
+```
+
+`validated` requires schema and SHA-256 integrity checks, valid RiverBank and Metro bindings, all configured replay cases, zero critical policy issues, and zero LLM calls. `approved` additionally requires the lightweight stability signal to contain no hard failures, escalations, or output mismatches. Expected business outcomes count as completed application behavior rather than executor crashes.
+
+With LegacyFlow running locally, execute the five bounded cases—RiverBank members 10001/10002/10003 and Metro members 10002/10003—and write approval evidence:
+
+```bash
+python scripts/validate_capability.py --base-url http://127.0.0.1:8000
+```
+
+This five-run result is a lightweight validation/stability signal, not a claim of statistical certainty or a production reliability platform. Approval is deterministic and does not call a model, rewrite the artifact, repair drift, or weaken policy.

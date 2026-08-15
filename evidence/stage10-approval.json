@@ -1,0 +1,46 @@
+{
+  "event": "capability_approval",
+  "capability_id": "legacycore.member.lookup_savings_balance",
+  "artifact_version": "1.0.0",
+  "initial_status": "draft",
+  "final_status": "approved",
+  "validation_summary": {
+    "schema_valid": true,
+    "artifact_integrity_valid": true,
+    "tenant_bindings_valid": true,
+    "replay_cases_total": 5,
+    "replay_cases_passed": 5,
+    "critical_policy_issues": 0,
+    "llm_calls": 0,
+    "passed": true,
+    "failures": []
+  },
+  "stability_summary": {
+    "total_runs": 5,
+    "successful_executions": 5,
+    "business_outcomes": 0,
+    "hard_failures": 0,
+    "escalations": 0,
+    "recovery_events": 0,
+    "output_mismatches": 0,
+    "success_rate": 1.0,
+    "qualified_completion_rate": 1.0,
+    "approved_for_unattended_replay": true,
+    "interpretation": "lightweight_validation_signal"
+  },
+  "transitions": [
+    {
+      "from_status": "draft",
+      "to_status": "validated",
+      "reason": "Schema, integrity, tenant bindings, and replay cases passed.",
+      "timestamp": "2026-08-15T21:22:29.018079Z"
+    },
+    {
+      "from_status": "validated",
+      "to_status": "approved",
+      "reason": "Deterministic validation and stability requirements passed.",
+      "timestamp": "2026-08-15T21:22:29.018113Z"
+    }
+  ],
+  "llm_calls": 0
+}
