@@ -200,6 +200,30 @@ def accounts(
             ),
         )
 
+    if active_scenario == Scenario.PERMISSION_DENIED:
+        return templates.TemplateResponse(
+            request=request,
+            name="error.html",
+            status_code=403,
+            context=_template_context(
+                request,
+                tenant,
+                active_scenario,
+                section="error",
+                state_code="ACCESS-403",
+                state_title="Permission Denied",
+                state_message=(
+                    "Your current operator role cannot access savings data. "
+                    "No account information was changed."
+                ),
+                return_url=(
+                    f"/{tenant.slug}/members/{member.member_id}"
+                    f"?scenario={active_scenario.value}"
+                ),
+                return_label=f"Return to {tenant.person_label} Detail",
+            ),
+        )
+
     return templates.TemplateResponse(
         request=request,
         name="accounts.html",
@@ -299,4 +323,3 @@ def savings_maintenance(
             member=member,
         ),
     )
-

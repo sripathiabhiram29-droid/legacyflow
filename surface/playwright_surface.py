@@ -36,6 +36,7 @@ from surface.models import (
     NavigationResult,
     ObservedControl,
     ObservedDialog,
+    ObservedApplicationState,
     ReadResult,
     ScreenshotResult,
     SurfaceObservation,
@@ -167,6 +168,16 @@ _OBSERVATION_SCRIPT = r"""
       visible: true,
     }));
 
+  const applicationStates = Array.from(document.querySelectorAll('[data-state]'))
+    .filter(isVisible)
+    .slice(0, 20)
+    .map((element) => ({
+      code: compact(element.getAttribute('data-state'), 200),
+      role: compact(element.getAttribute('role'), 100),
+      visible: true,
+    }))
+    .filter((state) => state.code);
+
   const headings = Array.from(document.querySelectorAll(
     'h1, h2, h3, h4, h5, h6, [role="heading"]'
   ))
@@ -179,6 +190,7 @@ _OBSERVATION_SCRIPT = r"""
     visibleText: compact(document.body?.innerText || "", textLimit) || "",
     controls,
     dialogs,
+    applicationStates,
     headings,
   };
 }
@@ -307,6 +319,10 @@ class PlaywrightWebSurface(Surface):
                 visible_text=raw["visibleText"],
                 controls=tuple(ObservedControl.model_validate(item) for item in raw["controls"]),
                 dialogs=tuple(ObservedDialog.model_validate(item) for item in raw["dialogs"]),
+                application_states=tuple(
+                    ObservedApplicationState.model_validate(item)
+                    for item in raw["applicationStates"]
+                ),
                 headings=tuple(raw["headings"]),
             )
         except PlaywrightTimeoutError as exc:

@@ -7,19 +7,27 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from replay.models import ReplayParameterValue
+from runtime.models import EscalationCondition, RecoveryEvent
+from runtime.outcomes import BusinessOutcome
 from surface.models import LocatorBundle, LocatorResolutionEvidence, TargetLocator
 
 
 class ReplayStatus(StrEnum):
     SUCCESS = "success"
-    VALIDATION_FAILURE = "validation_failure"
-    SURFACE_FAILURE = "surface_failure"
-    EXTRACTION_FAILURE = "extraction_failure"
-    CHECKPOINT_FAILURE = "checkpoint_failure"
+    BUSINESS_OUTCOME = "business_outcome"
+    FAILURE = "failure"
+    ESCALATION_REQUIRED = "escalation_required"
+
+    # Backward-compatible typed names now share the Stage 6 hard-failure category.
+    VALIDATION_FAILURE = "failure"
+    SURFACE_FAILURE = "failure"
+    EXTRACTION_FAILURE = "failure"
+    CHECKPOINT_FAILURE = "failure"
 
 
 class EvidenceStatus(StrEnum):
     SUCCESS = "success"
+    RECOVERED = "recovered"
     FAILURE = "failure"
 
 
@@ -30,7 +38,7 @@ class LocatorAttempt(BaseModel):
     locator: TargetLocator
 
 
-class ReplayFailure(BaseModel):
+class HardReplayFailure(BaseModel):
     """Safe technical failure details suitable for CLI output and evidence."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -39,9 +47,16 @@ class ReplayFailure(BaseModel):
     message: str = Field(max_length=1_000)
     step_id: str | None = None
     action: str | None = None
+    expected: str | None = Field(default=None, max_length=1_000)
+    observed: str | None = Field(default=None, max_length=1_000)
     expected_target: LocatorBundle | None = None
     locator_attempts: tuple[LocatorAttempt, ...] = ()
     current_url: str | None = None
+    recovery_attempts: int = Field(default=0, ge=0, le=10)
+    evidence_references: tuple[str, ...] = ()
+
+
+ReplayFailure = HardReplayFailure
 
 
 class ReplayStepEvidence(BaseModel):
@@ -100,6 +115,9 @@ class ReplaySummaryEvidence(BaseModel):
     outputs: dict[str, str] = Field(default_factory=dict)
     steps_executed: int = Field(ge=0)
     llm_calls: Literal[0] = 0
+    outcome: BusinessOutcome | None = None
+    escalation: EscalationCondition | None = None
+    recoveries: tuple[RecoveryEvent, ...] = ()
     screenshot_path: str | None = None
     failure: ReplayFailure | None = None
 
@@ -116,6 +134,9 @@ class ReplayResult(BaseModel):
     outputs: dict[str, str] = Field(default_factory=dict)
     steps_executed: int = Field(ge=0)
     llm_calls: Literal[0] = 0
+    outcome: BusinessOutcome | None = None
+    escalation: EscalationCondition | None = None
+    recoveries: tuple[RecoveryEvent, ...] = ()
     evidence_path: str
     screenshot_path: str | None = None
     failure: ReplayFailure | None = None
@@ -127,6 +148,9 @@ class ReplayResult(BaseModel):
             capability_version=self.capability_version,
             outputs=self.outputs,
             steps_executed=self.steps_executed,
+            outcome=self.outcome,
+            escalation=self.escalation,
+            recoveries=self.recoveries,
             screenshot_path=self.screenshot_path,
             failure=self.failure,
         )

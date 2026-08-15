@@ -96,6 +96,16 @@ class ObservedDialog(BaseModel):
     visible: bool = True
 
 
+class ObservedApplicationState(BaseModel):
+    """A machine-readable, visible application state exposed by the UI."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    code: str = Field(min_length=1, max_length=200)
+    role: str | None = Field(default=None, max_length=100)
+    visible: bool = True
+
+
 class SurfaceObservation(BaseModel):
     """A bounded, useful view of a surface without exposing raw page markup."""
 
@@ -106,6 +116,7 @@ class SurfaceObservation(BaseModel):
     visible_text: str
     controls: tuple[ObservedControl, ...] = ()
     dialogs: tuple[ObservedDialog, ...] = ()
+    application_states: tuple[ObservedApplicationState, ...] = ()
     headings: tuple[str, ...] = ()
     timestamp: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc)

@@ -75,6 +75,13 @@ def test_permission_denied_scenario_has_explicit_application_state() -> None:
     assert "Permission Denied" in response.text
     assert 'data-state="ACCESS-403"' in response.text
 
+    accounts_response = client.get(
+        "/riverbank/members/10001/accounts",
+        params={"scenario": "permission_denied"},
+    )
+    assert accounts_response.status_code == 403
+    assert 'data-state="ACCESS-403"' in accounts_response.text
+
 
 def test_session_expired_scenario_is_reproducible() -> None:
     url = "/riverbank/members/10001/accounts?scenario=session_expired"

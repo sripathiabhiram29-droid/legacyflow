@@ -103,3 +103,18 @@ python scripts/replay.py \
 ```
 
 Add `--headed` to watch Chromium. Replay writes structured execution evidence to `evidence/stage5-replay.jsonl` and the verified final screen to `evidence/stage5-replay-final.png`. Removing model decisions from the production path improves predictability, latency, cost, auditability, and reproducibility while retaining the original discovery provenance in the immutable capability artifact.
+
+## Runtime outcomes and recovery
+
+Replay inspects bounded, structured Surface observations after each action. Exact application-state codes become typed business or escalation results, while technical exceptions remain hard failures. Only a finite surface timeout can enter the slow-load recovery policy, which waits for the next declared capability target at most once by default. Recovery never changes locators, dismisses unknown UI, or requests a model decision.
+
+| Runtime category | Current behavior |
+| --- | --- |
+| Business outcome | `MEMBER_NOT_FOUND` or `PERMISSION_DENIED`; stop and return a valid application result |
+| Recoverable condition | `slow_load`; perform a bounded finite wait and continue only if the declared progress target appears |
+| Hard failure | Invalid locator, exhausted recovery, extraction failure, or checkpoint failure |
+| Escalation condition | Unexpected dialog or expired session; stop and emit `escalation_required` |
+
+`MEMBER_NOT_FOUND` is not a crash: the application completed the search and conclusively reported that no matching member exists. `PERMISSION_DENIED` is likewise an expected application response, distinct from a browser, locator, or extraction failure. An unexpected dialog is not dismissed automatically, and session expiry does not trigger simulated authentication; both produce an escalation signal for a later handoff stage.
+
+The normal replay command is unchanged. Optional `--evidence` and `--screenshot` paths can separate scenario runs, while `--recovery-attempts` configures the bounded limit from zero to three.

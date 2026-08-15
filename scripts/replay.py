@@ -43,6 +43,28 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--headed", action="store_true", help="Show Chromium")
     parser.add_argument("--timeout-seconds", type=float, default=60.0)
+    parser.add_argument(
+        "--action-timeout-ms",
+        type=int,
+        default=1_500,
+        help="Finite timeout for each Surface action",
+    )
+    parser.add_argument(
+        "--recovery-attempts",
+        type=int,
+        default=1,
+        help="Bounded slow-condition recovery attempts (0-3)",
+    )
+    parser.add_argument(
+        "--evidence",
+        default=str(PROJECT_ROOT / "evidence" / "stage5-replay.jsonl"),
+        help="JSONL execution-evidence path",
+    )
+    parser.add_argument(
+        "--screenshot",
+        default=str(PROJECT_ROOT / "evidence" / "stage5-replay-final.png"),
+        help="Final or failure screenshot path",
+    )
     return parser.parse_args()
 
 
@@ -57,11 +79,10 @@ async def run(args: argparse.Namespace) -> int:
             target_url=args.target,
         )
         config = ReplayExecutorConfig(
-            evidence_path=PROJECT_ROOT / "evidence" / "stage5-replay.jsonl",
-            final_screenshot_path=(
-                PROJECT_ROOT / "evidence" / "stage5-replay-final.png"
-            ),
+            evidence_path=Path(args.evidence),
+            final_screenshot_path=Path(args.screenshot),
             overall_timeout_seconds=args.timeout_seconds,
+            recovery_attempt_limit=args.recovery_attempts,
         )
     except (OSError, ValueError) as error:
         print(f"Replay configuration error: {error}", file=sys.stderr)
@@ -69,13 +90,21 @@ async def run(args: argparse.Namespace) -> int:
 
     executor = ReplayExecutor(
         surface=PlaywrightWebSurface(
-            PlaywrightSurfaceConfig(headless=not args.headed)
+            PlaywrightSurfaceConfig(
+                headless=not args.headed,
+                action_timeout_ms=args.action_timeout_ms,
+            )
         ),
         config=config,
     )
     result = await executor.run(capability, invocation)
     print(json.dumps(result.model_dump(mode="json"), indent=2))
-    return 0 if result.status == ReplayStatus.SUCCESS else 1
+    return (
+        0
+        if result.status
+        in {ReplayStatus.SUCCESS, ReplayStatus.BUSINESS_OUTCOME}
+        else 1
+    )
 
 
 def main() -> None:

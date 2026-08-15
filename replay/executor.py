@@ -32,8 +32,19 @@ from replay.results import (
     ReplayStepEvidence,
 )
 from replay.validation import resolve_step_value, validate_invocation
+from runtime.detector import RuntimeStateDetector
+from runtime.models import (
+    EscalationCondition,
+    EscalationReason,
+    RuntimeClassification,
+    RuntimeSignal,
+    RuntimeStateCode,
+    RuntimeStateEvidence,
+)
+from runtime.outcomes import BusinessOutcome, BusinessOutcomeCode
+from runtime.recovery import DeterministicRecoveryPolicy
 from surface.base import Surface
-from surface.errors import SurfaceError
+from surface.errors import SurfaceError, SurfaceTimeoutError
 from surface.models import InteractionResult, LocatorBundle, LocatorResolutionEvidence
 
 
@@ -58,14 +69,21 @@ class ReplayExecutor:
         *,
         surface: Surface,
         config: ReplayExecutorConfig,
+        detector: RuntimeStateDetector | None = None,
+        recovery_policy: DeterministicRecoveryPolicy | None = None,
     ) -> None:
         self.surface = surface
         self.config = config
         self.evidence = ReplayEvidenceWriter(config.evidence_path)
+        self.detector = detector or RuntimeStateDetector()
+        self.recovery_policy = recovery_policy or DeterministicRecoveryPolicy(
+            max_attempts=config.recovery_attempt_limit
+        )
         self._active_step_id: str | None = None
         self._active_action: str | None = None
         self._active_target: LocatorBundle | None = None
         self._completed_steps = 0
+        self._recoveries = []
 
     async def run(
         self,
@@ -79,6 +97,7 @@ class ReplayExecutor:
         self._active_action = None
         self._active_target = None
         self._completed_steps = 0
+        self._recoveries = []
         try:
             validate_invocation(capability, invocation)
         except ReplayValidationError as error:
@@ -102,6 +121,8 @@ class ReplayExecutor:
                 started = True
                 await self.surface.navigate(str(invocation.target_url))
                 result = await self._execute(capability, invocation)
+                if result.status != ReplayStatus.SUCCESS:
+                    result = await self._attach_screenshot(result)
         except TimeoutError:
             result = self._result(
                 capability,
@@ -129,6 +150,8 @@ class ReplayExecutor:
                 steps_executed=self._completed_steps,
                 failure=self._surface_failure(error),
             )
+            if started:
+                result = await self._attach_screenshot(result)
         finally:
             if started:
                 try:
@@ -173,6 +196,46 @@ class ReplayExecutor:
                     step,
                     invocation,
                 )
+                evidence_status = EvidenceStatus.SUCCESS
+            except SurfaceTimeoutError as error:
+                progress_target = self._progress_target(capability, step_number)
+                if progress_target is None:
+                    failure = self._surface_failure(error)
+                    self._record_failed_step(step_number, step, started_at, failure)
+                    return self._result(
+                        capability,
+                        invocation,
+                        status=ReplayStatus.FAILURE,
+                        steps_executed=self._completed_steps,
+                        failure=failure,
+                    )
+                recovery = await self.recovery_policy.recover_slow_load(
+                    surface=self.surface,
+                    step_id=step.id,
+                    progress_target=progress_target,
+                )
+                for event in recovery.events:
+                    self._recoveries.append(event)
+                    self.evidence.append(event)
+                if not recovery.recovered:
+                    failure = self._surface_failure(error).model_copy(
+                        update={
+                            "expected": "the next capability target to become visible",
+                            "observed": "bounded slow-load recovery was exhausted",
+                            "recovery_attempts": len(recovery.events),
+                        }
+                    )
+                    self._record_failed_step(step_number, step, started_at, failure)
+                    return self._result(
+                        capability,
+                        invocation,
+                        status=ReplayStatus.FAILURE,
+                        steps_executed=self._completed_steps,
+                        failure=failure,
+                    )
+                resolution = None
+                current_url = await self.surface.current_url()
+                evidence_status = EvidenceStatus.RECOVERED
             except ReplayValidationError as error:
                 failure = ReplayFailure(
                     failure_type=type(error).__name__,
@@ -210,11 +273,29 @@ class ReplayExecutor:
                     action=step.action,
                     target=self._active_target,
                     resolved_locator=resolution,
-                    status=EvidenceStatus.SUCCESS,
+                    status=evidence_status,
                     duration_ms=_duration_ms(started_at),
                     current_url=current_url,
                 )
             )
+
+            signal = self.detector.detect(await self.surface.observe())
+            if signal is not None:
+                self.evidence.append(
+                    RuntimeStateEvidence(
+                        step_id=step.id,
+                        code=signal.code,
+                        classification=signal.classification,
+                        observed=signal.observed,
+                        current_url=signal.current_url,
+                    )
+                )
+                return self._runtime_result(
+                    capability,
+                    invocation,
+                    signal=signal,
+                    step_id=step.id,
+                )
 
         self._active_step_id = None
         self._active_action = "extract"
@@ -393,9 +474,90 @@ class ReplayExecutor:
             message=safe_surface_error_message(error),
             step_id=self._active_step_id,
             action=self._active_action or error.context.action,
+            expected=(
+                "resolve and execute the capability target"
+                if self._active_target is not None
+                else "complete the surface operation"
+            ),
+            observed=type(error).__name__,
             expected_target=self._active_target,
             locator_attempts=_locator_attempts(self._active_target),
             current_url=error.context.current_url,
+        )
+
+    def _progress_target(
+        self,
+        capability: CapabilityArtifact,
+        step_number: int,
+    ) -> LocatorBundle | None:
+        if step_number < len(capability.steps):
+            return getattr(capability.steps[step_number], "target", None)
+        if capability.output_extractions:
+            return capability.output_extractions[0].target
+        return None
+
+    def _runtime_result(
+        self,
+        capability: CapabilityArtifact,
+        invocation: ReplayInvocation,
+        *,
+        signal: RuntimeSignal,
+        step_id: str,
+    ) -> ReplayResult:
+        if signal.classification == RuntimeClassification.BUSINESS_OUTCOME:
+            return self._result(
+                capability,
+                invocation,
+                status=ReplayStatus.BUSINESS_OUTCOME,
+                steps_executed=self._completed_steps,
+                outcome=BusinessOutcome(
+                    code=BusinessOutcomeCode(signal.code.value),
+                    message=signal.message,
+                ),
+            )
+
+        reason = (
+            EscalationReason.UNEXPECTED_DIALOG
+            if signal.code == RuntimeStateCode.UNEXPECTED_DIALOG
+            else EscalationReason.SESSION_EXPIRED
+        )
+        return self._result(
+            capability,
+            invocation,
+            status=ReplayStatus.ESCALATION_REQUIRED,
+            steps_executed=self._completed_steps,
+            escalation=EscalationCondition(
+                reason=reason,
+                message=signal.message,
+                step_id=step_id,
+                observed=signal.observed,
+                current_url=signal.current_url,
+            ),
+        )
+
+    async def _attach_screenshot(self, result: ReplayResult) -> ReplayResult:
+        try:
+            screenshot = await self.surface.screenshot(
+                self.config.final_screenshot_path
+            )
+        except SurfaceError:
+            return result
+
+        failure = result.failure
+        if failure is not None:
+            failure = failure.model_copy(
+                update={
+                    "evidence_references": (
+                        str(self.evidence.path),
+                        screenshot.path,
+                    )
+                }
+            )
+        return result.model_copy(
+            update={
+                "screenshot_path": screenshot.path,
+                "failure": failure,
+            }
         )
 
     async def _safe_current_url(self) -> str | None:
@@ -414,6 +576,8 @@ class ReplayExecutor:
         steps_executed: int = 0,
         screenshot_path: str | None = None,
         failure: ReplayFailure | None = None,
+        outcome: BusinessOutcome | None = None,
+        escalation: EscalationCondition | None = None,
     ) -> ReplayResult:
         return ReplayResult(
             status=status,
@@ -422,6 +586,9 @@ class ReplayExecutor:
             parameters=invocation.parameters,
             outputs=outputs or {},
             steps_executed=steps_executed,
+            outcome=outcome,
+            escalation=escalation,
+            recoveries=tuple(self._recoveries),
             evidence_path=str(self.evidence.path),
             screenshot_path=screenshot_path,
             failure=failure,

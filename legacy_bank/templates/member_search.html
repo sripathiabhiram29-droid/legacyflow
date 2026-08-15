@@ -6,7 +6,7 @@
   <div class="panel-body">
     <div class="instruction-box">Enter the exact {{ tenant.identifier_label }} below. Search data is limited to the training records.</div>
     {% if search_error %}
-      <div class="business-message error-message" role="alert">
+      <div class="business-message error-message" role="alert" data-state="MEMBER-NOT-FOUND">
         <strong>{{ tenant.person_label }} not found</strong><br>
         {{ search_error }}
       </div>
@@ -26,4 +26,3 @@
     </form>
   </div>
 {% endblock %}
-
