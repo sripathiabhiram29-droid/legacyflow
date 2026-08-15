@@ -13,6 +13,8 @@ import uvicorn
 from app.main import app
 from capability.schema import CapabilityArtifact
 from capability.serialization import load_capability_artifact
+from policy.engine import PolicyEngine
+from policy.models import PolicyConfig, PolicyDecisionType, PolicyRiskClass
 from replay.executor import ReplayExecutor
 from replay.extraction import extract_table_cell
 from replay.models import ReplayExecutorConfig, ReplayInvocation
@@ -186,6 +188,23 @@ def invocation(parameters: dict | None = None, target: str = "http://example.tes
 
 
 def executor(surface: Surface, tmp_path: Path) -> ReplayExecutor:
+    test_policy = PolicyEngine(
+        PolicyConfig(
+            allowed_origins=("http://example.test", "http://127.0.0.1"),
+            allow_any_loopback_port=True,
+            allowed_route_prefixes=("/",),
+            allowed_actions=("navigate", "click", "fill", "read", "wait"),
+            risk_decisions={
+                PolicyRiskClass.READ_ONLY: PolicyDecisionType.ALLOW,
+                PolicyRiskClass.REVERSIBLE_WRITE: (
+                    PolicyDecisionType.REQUIRE_CONFIRMATION
+                ),
+                PolicyRiskClass.IRREVERSIBLE: (
+                    PolicyDecisionType.REQUIRE_CONFIRMATION
+                ),
+            },
+        )
+    )
     return ReplayExecutor(
         surface=surface,
         config=ReplayExecutorConfig(
@@ -193,6 +212,7 @@ def executor(surface: Surface, tmp_path: Path) -> ReplayExecutor:
             final_screenshot_path=tmp_path / "replay.png",
             overall_timeout_seconds=5,
         ),
+        policy_engine=test_policy,
     )
 
 
@@ -267,8 +287,9 @@ async def test_locator_bundle_order_and_runtime_fallback_are_recorded(
     evidence = [json.loads(line) for line in runner.evidence.path.read_text().splitlines()]
 
     assert result.status == ReplayStatus.SUCCESS
-    assert evidence[0]["resolved_locator"]["fallback_index"] == 1
-    assert evidence[0]["resolved_locator"]["selected_strategy"] == "text"
+    first_step = next(record for record in evidence if record["event"] == "step")
+    assert first_step["resolved_locator"]["fallback_index"] == 1
+    assert first_step["resolved_locator"]["selected_strategy"] == "text"
 
 
 def test_table_cell_extraction_returns_exact_configured_value(
@@ -400,7 +421,11 @@ async def test_replay_generates_jsonl_evidence_and_final_screenshot(
 
     assert result.status == ReplayStatus.SUCCESS
     assert runner.evidence.path.is_file()
-    assert [record["event"] for record in records] == [
+    assert [
+        record["event"]
+        for record in records
+        if record["event"] != "policy_decision"
+    ] == [
         "step",
         "step",
         "step",
@@ -409,6 +434,11 @@ async def test_replay_generates_jsonl_evidence_and_final_screenshot(
         "checkpoint",
         "result",
     ]
+    policy_records = [
+        record for record in records if record["event"] == "policy_decision"
+    ]
+    assert len(policy_records) == 7
+    assert all(record["decision"] == "allow" for record in policy_records)
     assert Path(result.screenshot_path or "").read_bytes() == b"fake-png"
     assert records[-1]["llm_calls"] == 0
     assert "parameters" not in records[-1]

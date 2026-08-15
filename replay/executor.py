@@ -9,8 +9,17 @@ from capability.models import (
     NavigateStep,
     ReadStep,
     WaitStep,
+    RiskClass,
 )
 from capability.schema import CapabilityArtifact
+from policy.engine import PolicyEngine
+from policy.models import (
+    PolicyActionRequest,
+    PolicyDecision,
+    PolicyDecisionType,
+    PolicySource,
+)
+from policy.rules import resolve_action_url
 from replay.checkpoints import verify_output_available
 from replay.errors import (
     ReplayCheckpointError,
@@ -71,6 +80,7 @@ class ReplayExecutor:
         config: ReplayExecutorConfig,
         detector: RuntimeStateDetector | None = None,
         recovery_policy: DeterministicRecoveryPolicy | None = None,
+        policy_engine: PolicyEngine | None = None,
     ) -> None:
         self.surface = surface
         self.config = config
@@ -79,6 +89,7 @@ class ReplayExecutor:
         self.recovery_policy = recovery_policy or DeterministicRecoveryPolicy(
             max_attempts=config.recovery_attempt_limit
         )
+        self.policy_engine = policy_engine or PolicyEngine()
         self._active_step_id: str | None = None
         self._active_action: str | None = None
         self._active_target: LocatorBundle | None = None
@@ -109,6 +120,27 @@ class ReplayExecutor:
                     failure_type=type(error).__name__,
                     message=str(error),
                 ),
+            )
+            self.evidence.append(result.evidence_summary())
+            return result
+
+        invocation_policy = self.policy_engine.evaluate(
+            PolicyActionRequest(
+                source=PolicySource.REPLAY,
+                action="navigate",
+                url=str(invocation.target_url),
+                declared_risk=RiskClass.READ_ONLY,
+                step_id="invocation-target",
+                capability_id=capability.id,
+            )
+        )
+        self.evidence.append(invocation_policy)
+        if invocation_policy.decision != PolicyDecisionType.ALLOW:
+            result = self._policy_interruption_result(
+                capability,
+                invocation,
+                decision=invocation_policy,
+                current_url=str(invocation.target_url),
             )
             self.evidence.append(result.evidence_summary())
             return result
@@ -190,6 +222,31 @@ class ReplayExecutor:
             self._active_step_id = step.id
             self._active_action = step.action
             self._active_target = getattr(step, "target", None)
+            current_url = await self.surface.current_url()
+            action_url = (
+                resolve_action_url(step.url, current_url)
+                if isinstance(step, NavigateStep)
+                else current_url
+            )
+            policy_decision = self.policy_engine.evaluate(
+                PolicyActionRequest(
+                    source=PolicySource.REPLAY,
+                    action=step.action,
+                    url=action_url,
+                    declared_risk=step.risk or capability.risk,
+                    step_id=step.id,
+                    capability_id=capability.id,
+                    target=self._active_target,
+                )
+            )
+            self.evidence.append(policy_decision)
+            if policy_decision.decision != PolicyDecisionType.ALLOW:
+                return self._policy_interruption_result(
+                    capability,
+                    invocation,
+                    decision=policy_decision,
+                    current_url=current_url,
+                )
             started_at = monotonic()
             try:
                 resolution, current_url = await self._execute_step(
@@ -302,6 +359,25 @@ class ReplayExecutor:
         outputs: dict[str, str] = {}
         for extraction in capability.output_extractions:
             self._active_target = extraction.target
+            policy_decision = self.policy_engine.evaluate(
+                PolicyActionRequest(
+                    source=PolicySource.REPLAY,
+                    action="read",
+                    url=await self.surface.current_url(),
+                    declared_risk=RiskClass.READ_ONLY,
+                    step_id=f"extract-{extraction.output}",
+                    capability_id=capability.id,
+                    target=extraction.target,
+                )
+            )
+            self.evidence.append(policy_decision)
+            if policy_decision.decision != PolicyDecisionType.ALLOW:
+                return self._policy_interruption_result(
+                    capability,
+                    invocation,
+                    decision=policy_decision,
+                    current_url=await self.surface.current_url(),
+                )
             started_at = monotonic()
             try:
                 extracted = await extract_output(self.surface, extraction)
@@ -359,6 +435,25 @@ class ReplayExecutor:
             if item.output == checkpoint.output
         )
         self._active_target = matching_extraction.target
+        policy_decision = self.policy_engine.evaluate(
+            PolicyActionRequest(
+                source=PolicySource.REPLAY,
+                action="wait",
+                url=await self.surface.current_url(),
+                declared_risk=RiskClass.READ_ONLY,
+                step_id=f"checkpoint-{checkpoint.output}",
+                capability_id=capability.id,
+                target=self._active_target,
+            )
+        )
+        self.evidence.append(policy_decision)
+        if policy_decision.decision != PolicyDecisionType.ALLOW:
+            return self._policy_interruption_result(
+                capability,
+                invocation,
+                decision=policy_decision,
+                current_url=await self.surface.current_url(),
+            )
         started_at = monotonic()
         try:
             resolution = await verify_output_available(
@@ -535,6 +630,47 @@ class ReplayExecutor:
             ),
         )
 
+    def _policy_interruption_result(
+        self,
+        capability: CapabilityArtifact,
+        invocation: ReplayInvocation,
+        *,
+        decision: PolicyDecision,
+        current_url: str,
+    ) -> ReplayResult:
+        if decision.decision == PolicyDecisionType.BLOCK:
+            return self._result(
+                capability,
+                invocation,
+                status=ReplayStatus.FAILURE,
+                steps_executed=self._completed_steps,
+                policy_decision=decision,
+                failure=ReplayFailure(
+                    failure_type="PolicyBlockedError",
+                    message=decision.reason,
+                    step_id=decision.step_id,
+                    action=decision.action,
+                    expected="an action allowed by explicit policy",
+                    observed=decision.rule_id,
+                    current_url=current_url,
+                    evidence_references=(str(self.evidence.path),),
+                ),
+            )
+
+        return self._result(
+            capability,
+            invocation,
+            status=ReplayStatus.ESCALATION_REQUIRED,
+            steps_executed=self._completed_steps,
+            policy_decision=decision,
+            escalation=EscalationCondition(
+                reason=EscalationReason.POLICY_CONFIRMATION_REQUIRED,
+                message=decision.reason,
+                step_id=decision.step_id,
+                observed=f"policy_rule:{decision.rule_id}",
+                current_url=current_url,
+            ),
+        )
     async def _attach_screenshot(self, result: ReplayResult) -> ReplayResult:
         try:
             screenshot = await self.surface.screenshot(
@@ -578,6 +714,7 @@ class ReplayExecutor:
         failure: ReplayFailure | None = None,
         outcome: BusinessOutcome | None = None,
         escalation: EscalationCondition | None = None,
+        policy_decision: PolicyDecision | None = None,
     ) -> ReplayResult:
         return ReplayResult(
             status=status,
@@ -589,6 +726,7 @@ class ReplayExecutor:
             outcome=outcome,
             escalation=escalation,
             recoveries=tuple(self._recoveries),
+            policy_decision=policy_decision,
             evidence_path=str(self.evidence.path),
             screenshot_path=screenshot_path,
             failure=failure,

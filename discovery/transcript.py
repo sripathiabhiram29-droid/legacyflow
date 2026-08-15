@@ -1,9 +1,11 @@
 """JSONL persistence for discovery evidence, never capability artifacts."""
 
+import json
 from pathlib import Path
 from typing import Callable
 
 from discovery.models import DiscoveryTranscriptStep
+from policy.redaction import redact_sensitive
 
 
 StepCallback = Callable[[DiscoveryTranscriptStep], None]
@@ -25,8 +27,8 @@ class DiscoveryTranscriptWriter:
 
     def append(self, step: DiscoveryTranscriptStep) -> None:
         with self.path.open("a", encoding="utf-8") as transcript:
-            transcript.write(step.model_dump_json())
+            safe_step = redact_sensitive(step.model_dump(mode="json"))
+            transcript.write(json.dumps(safe_step, separators=(",", ":")))
             transcript.write("\n")
         if self.on_step is not None:
             self.on_step(step)
-

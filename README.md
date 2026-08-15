@@ -118,3 +118,19 @@ Replay inspects bounded, structured Surface observations after each action. Exac
 `MEMBER_NOT_FOUND` is not a crash: the application completed the search and conclusively reported that no matching member exists. `PERMISSION_DENIED` is likewise an expected application response, distinct from a browser, locator, or extraction failure. An unexpected dialog is not dismissed automatically, and session expiry does not trigger simulated authentication; both produce an escalation signal for a later handoff stage.
 
 The normal replay command is unchanged. Optional `--evidence` and `--screenshot` paths can separate scenario runs, while `--recovery-attempts` configures the bounded limit from zero to three.
+
+## Safety and policy guardrails
+
+Neither a model-proposed discovery action nor a saved capability step is automatically trusted. Immediately before execution, both paths submit typed action metadata to the same deterministic policy engine. The policy returns `allow`, `block`, or `require_confirmation` with a rule ID, risk class, and safe origin/target context; natural-language model reasoning cannot override it.
+
+The reviewable configuration at `policy/default_policy.json` allows HTTP loopback origins, RiverBank and Metro route prefixes, and the current Surface action types. External origins and non-allowlisted routes are blocked before navigation reaches the Surface. Read-only actions may run automatically, while reversible writes and irreversible actions require confirmation. A blocked action is forbidden; confirmation-required means execution stops with `escalation_required` so a later human-control stage can decide what happens next.
+
+Policy evidence excludes form values and page content. A focused recursive redactor replaces obvious API-key, authorization, token, password, cookie, and secret fields with `[REDACTED]`; normal evidence does not capture DOM source, browser storage, cookies, or authorization headers. Screenshots remain useful for failures and escalations, but may contain sensitive data in a real deployment and therefore require controlled access and retention. All records in this demonstration are fictional.
+
+Run the safe risky-action demonstration while LegacyFlow is available locally:
+
+```bash
+python scripts/demo_policy.py
+```
+
+The script extends the capability only in memory with a test-only irreversible confirmation step. Policy stops before the step reaches the Surface and writes `evidence/stage7-risky-confirmation.jsonl` plus its screenshot. It does not alter the saved capability or implement approval, takeover, or resume controls.

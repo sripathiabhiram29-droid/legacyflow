@@ -24,6 +24,7 @@ class RuntimeStateCode(StrEnum):
 class EscalationReason(StrEnum):
     UNEXPECTED_DIALOG = "unexpected_dialog"
     SESSION_EXPIRED = "session_expired"
+    POLICY_CONFIRMATION_REQUIRED = "policy_confirmation_required"
 
 
 class RecoveryCondition(StrEnum):

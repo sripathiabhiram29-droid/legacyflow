@@ -14,6 +14,7 @@ from pydantic import (
     field_validator,
 )
 
+from policy.models import PolicyDecision
 from surface.models import (
     LocatorResolutionEvidence,
     ObservedControl,
@@ -262,6 +263,7 @@ class DiscoveryTranscriptStep(BaseModel):
     observation_summary: ObservationSummary
     decision: DiscoveryDecision | None = None
     execution: ActionExecution
+    policy_decision: PolicyDecision | None = None
     model_error: str | None = Field(default=None, max_length=2_000)
     timestamp: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc)
@@ -274,6 +276,8 @@ class DiscoveryStatus(StrEnum):
     TIMEOUT = "timeout"
     SURFACE_FAILURE = "surface_failure"
     MODEL_FAILURE = "model_failure"
+    POLICY_BLOCKED = "policy_blocked"
+    ESCALATION_REQUIRED = "escalation_required"
 
 
 class DiscoveryResult(BaseModel):

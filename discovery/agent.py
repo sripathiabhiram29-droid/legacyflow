@@ -5,6 +5,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from capability.models import RiskClass
 from discovery.actions import (
     ActionValidationError,
     application_origin,
@@ -33,6 +34,14 @@ from discovery.models import (
 )
 from discovery.stopping import DiscoveryLimits, StuckDetector
 from discovery.transcript import DiscoveryTranscriptWriter, StepCallback
+from policy.engine import PolicyEngine
+from policy.models import (
+    PolicyActionRequest,
+    PolicyDecision,
+    PolicyDecisionType,
+    PolicySource,
+)
+from policy.rules import resolve_action_url
 from surface.base import Surface
 from surface.errors import (
     SurfaceError,
@@ -60,10 +69,12 @@ class DiscoveryAgent:
         llm: LLMClient,
         config: DiscoveryAgentConfig,
         on_step: StepCallback | None = None,
+        policy_engine: PolicyEngine | None = None,
     ) -> None:
         self.surface = surface
         self.llm = llm
         self.config = config
+        self.policy_engine = policy_engine or PolicyEngine()
         self.transcript = DiscoveryTranscriptWriter(
             config.transcript_path,
             on_step=on_step,
@@ -79,6 +90,25 @@ class DiscoveryAgent:
         self._model = None
         started = False
         result: DiscoveryResult
+
+        initial_policy = self.policy_engine.evaluate(
+            PolicyActionRequest(
+                source=PolicySource.DISCOVERY,
+                action="navigate",
+                url=str(goal.target_url),
+                declared_risk=RiskClass.READ_ONLY,
+                step_id="discovery-target",
+            )
+        )
+        if initial_policy.decision != PolicyDecisionType.ALLOW:
+            return await self._result(
+                goal,
+                status=DiscoveryStatus.POLICY_BLOCKED,
+                reason=(
+                    f"Policy blocked initial navigation "
+                    f"({initial_policy.rule_id}): {initial_policy.reason}"
+                ),
+            )
 
         try:
             async with asyncio.timeout(
@@ -258,6 +288,39 @@ class DiscoveryAgent:
                     reason=f"Model requested escalation: {decision.reason}",
                 )
 
+            policy_decision = await self._evaluate_policy(decision)
+            if policy_decision.decision != PolicyDecisionType.ALLOW:
+                execution = ActionExecution(
+                    status=ExecutionStatus.SKIPPED,
+                    error_type=(
+                        "PolicyBlockedError"
+                        if policy_decision.decision == PolicyDecisionType.BLOCK
+                        else "PolicyConfirmationRequired"
+                    ),
+                    error_message=policy_decision.reason,
+                    resulting_url=await self._safe_current_url(),
+                )
+                self._record_step(
+                    step_number,
+                    observation,
+                    decision=decision,
+                    execution=execution,
+                    policy_decision=policy_decision,
+                )
+                status = (
+                    DiscoveryStatus.POLICY_BLOCKED
+                    if policy_decision.decision == PolicyDecisionType.BLOCK
+                    else DiscoveryStatus.ESCALATION_REQUIRED
+                )
+                return await self._result(
+                    goal,
+                    status=status,
+                    reason=(
+                        f"Policy decision {policy_decision.decision.value} "
+                        f"({policy_decision.rule_id}): {policy_decision.reason}"
+                    ),
+                )
+
             try:
                 execution = await execute_surface_action(
                     self.surface,
@@ -281,6 +344,7 @@ class DiscoveryAgent:
                     observation,
                     decision=decision,
                     execution=execution,
+                    policy_decision=policy_decision,
                 )
                 recent_history.append(
                     self._recent_action(step_number, decision, execution)
@@ -304,6 +368,7 @@ class DiscoveryAgent:
                     observation,
                     decision=decision,
                     execution=execution,
+                    policy_decision=policy_decision,
                 )
                 return await self._result(
                     goal,
@@ -317,6 +382,7 @@ class DiscoveryAgent:
                 observation,
                 decision=decision,
                 execution=execution,
+                policy_decision=policy_decision,
             )
             recent_history.append(
                 self._recent_action(step_number, decision, execution)
@@ -335,6 +401,7 @@ class DiscoveryAgent:
         *,
         execution: ActionExecution,
         decision: DiscoveryDecision | None = None,
+        policy_decision: PolicyDecision | None = None,
         model_error: str | None = None,
     ) -> None:
         self.transcript.append(
@@ -343,6 +410,7 @@ class DiscoveryAgent:
                 observation_summary=observation,
                 decision=decision,
                 execution=execution,
+                policy_decision=policy_decision,
                 model_error=model_error,
             )
         )
@@ -368,6 +436,27 @@ class DiscoveryAgent:
             return await self.surface.current_url()
         except SurfaceError:
             return None
+
+    async def _evaluate_policy(
+        self,
+        decision: DiscoveryDecision,
+    ) -> PolicyDecision:
+        current_url = await self.surface.current_url()
+        candidate_url = (
+            resolve_action_url(decision.url, current_url)
+            if decision.action == "navigate"
+            else current_url
+        )
+        return self.policy_engine.evaluate(
+            PolicyActionRequest(
+                source=PolicySource.DISCOVERY,
+                action=decision.action,
+                url=candidate_url,
+                declared_risk=RiskClass.READ_ONLY,
+                step_id=f"discovery-{self._steps_executed}",
+                target=getattr(decision, "target", None),
+            )
+        )
 
     async def _result(
         self,

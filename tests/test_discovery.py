@@ -29,6 +29,7 @@ from discovery.models import (
     FillDecision,
     FinishDecision,
     LLMDecisionResult,
+    NavigateDecision,
     ReadDecision,
     WaitDecision,
 )
@@ -249,6 +250,30 @@ async def test_valid_click_decision_executes_through_surface(
 
     assert result.status == DiscoveryStatus.SUCCESS
     assert surface.clicks == [decision.target]
+
+
+@pytest.mark.asyncio
+async def test_external_model_navigation_is_policy_blocked_before_surface(
+    tmp_path: Path,
+) -> None:
+    surface = RecordingSurface()
+    decision = NavigateDecision(
+        action="navigate",
+        url="https://example.com/",
+        reason="Attempt to leave the configured application.",
+    )
+
+    result = await make_agent(
+        tmp_path,
+        surface,
+        ScriptedLLMClient([decision]),
+    ).run(goal())
+    transcript = (tmp_path / "discovery.jsonl").read_text(encoding="utf-8")
+
+    assert result.status == DiscoveryStatus.POLICY_BLOCKED
+    assert surface.url == TARGET_URL
+    assert "ORIGIN_NOT_ALLOWED" in transcript
+    assert '"decision":"block"' in transcript
 
 
 @pytest.mark.asyncio

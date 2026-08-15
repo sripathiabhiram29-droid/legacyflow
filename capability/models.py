@@ -108,6 +108,7 @@ class _StepBase(BaseModel):
 
     id: str = Field(pattern=STEP_ID_PATTERN, max_length=150)
     description: str = Field(min_length=1, max_length=500)
+    risk: RiskClass | None = None
 
 
 class NavigateStep(_StepBase):

@@ -1,11 +1,14 @@
 """Structured replay outcomes and append-only JSONL evidence."""
 
 from enum import StrEnum
+import json
 from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from policy.models import PolicyDecision
+from policy.redaction import redact_sensitive
 from replay.models import ReplayParameterValue
 from runtime.models import EscalationCondition, RecoveryEvent
 from runtime.outcomes import BusinessOutcome
@@ -118,6 +121,7 @@ class ReplaySummaryEvidence(BaseModel):
     outcome: BusinessOutcome | None = None
     escalation: EscalationCondition | None = None
     recoveries: tuple[RecoveryEvent, ...] = ()
+    policy_decision: PolicyDecision | None = None
     screenshot_path: str | None = None
     failure: ReplayFailure | None = None
 
@@ -137,6 +141,7 @@ class ReplayResult(BaseModel):
     outcome: BusinessOutcome | None = None
     escalation: EscalationCondition | None = None
     recoveries: tuple[RecoveryEvent, ...] = ()
+    policy_decision: PolicyDecision | None = None
     evidence_path: str
     screenshot_path: str | None = None
     failure: ReplayFailure | None = None
@@ -151,6 +156,7 @@ class ReplayResult(BaseModel):
             outcome=self.outcome,
             escalation=self.escalation,
             recoveries=self.recoveries,
+            policy_decision=self.policy_decision,
             screenshot_path=self.screenshot_path,
             failure=self.failure,
         )
@@ -168,5 +174,6 @@ class ReplayEvidenceWriter:
 
     def append(self, record: BaseModel) -> None:
         with self.path.open("a", encoding="utf-8") as evidence:
-            evidence.write(record.model_dump_json())
+            safe_record = redact_sensitive(record.model_dump(mode="json"))
+            evidence.write(json.dumps(safe_record, separators=(",", ":")))
             evidence.write("\n")

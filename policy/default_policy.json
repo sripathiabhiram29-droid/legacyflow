@@ -1,0 +1,22 @@
+{
+  "allowed_origins": [
+    "http://127.0.0.1"
+  ],
+  "allow_any_loopback_port": true,
+  "allowed_route_prefixes": [
+    "/riverbank/",
+    "/metro/"
+  ],
+  "allowed_actions": [
+    "navigate",
+    "click",
+    "fill",
+    "read",
+    "wait"
+  ],
+  "risk_decisions": {
+    "read_only": "allow",
+    "reversible_write": "require_confirmation",
+    "irreversible": "require_confirmation"
+  }
+}
