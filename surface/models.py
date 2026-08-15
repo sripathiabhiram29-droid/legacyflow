@@ -33,7 +33,7 @@ class TargetLocator(BaseModel):
     strategy: LocatorStrategy
     value: str = Field(min_length=1, max_length=500)
     role: str | None = Field(default=None, min_length=1, max_length=100)
-    exact: bool = True
+    exact: bool = Field(default_factory=lambda: True)
 
     @field_validator("value", "role", mode="before")
     @classmethod

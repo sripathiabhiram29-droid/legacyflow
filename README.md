@@ -55,3 +55,17 @@ python scripts/demo_surface.py --base-url http://127.0.0.1:8000
 ```
 
 Set `LEGACYFLOW_HEADLESS=false` to watch Chromium interact with both tenants.
+
+## LLM discovery
+
+Discovery is the first-run path where a model receives a natural-language goal and bounded `SurfaceObservation`, then chooses one strictly typed action at a time. The LLM is confined to this package: it cannot emit code or access the browser implementation, and it is not used for deterministic replay. Scripted model clients exist only for automated tests; `scripts/discover.py` always constructs the real OpenAI provider.
+
+Set `OPENAI_API_KEY` and optionally `LEGACYFLOW_MODEL` (default `gpt-5.6-terra`). The loop allows at most 15 model steps and 120 seconds by default. Start LegacyFlow, then run:
+
+```bash
+python scripts/discover.py \
+  --goal "Look up member 10001 and return their current savings balance." \
+  --target http://127.0.0.1:8000/riverbank/
+```
+
+Add `--headed` to watch the run. Genuine discovery writes `evidence/stage3-discovery.jsonl` and, on success, `evidence/stage3-discovery-final.png`. The JSONL is a bounded discovery transcript, not a reusable capability artifact.
